@@ -1,12 +1,10 @@
 import { useEffect, useId, useState } from "react";
 import {
   BarChart2,
-  ChevronDown,
   Edit2,
   MoreHorizontal,
   Plus,
   RefreshCw,
-  Search,
   TrendingUp,
   ToggleRight,
   Zap,
@@ -16,10 +14,121 @@ import {
   type StrategyResponse,
 } from "../api/strategies";
 import StrategyDialog from "../components/StrategyDialog";
+import DataTable, { type Column } from "../components/ui/table";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
+// ─── Strategy table view-model ───────────────────────────────────────────────
+
 type StrategyStatus = "Active" | "Paused" | "Backtest";
+
+interface StrategyRow {
+  id: number;
+  name: string;
+  description: string;
+  status: StrategyStatus;
+  strategy_type: string;
+  timeframe: string;
+  enabled: boolean;
+  parameters: Record<string, unknown>;
+  // placeholder fields for columns that show static/future data
+  signalsToday?: string;
+  winRate?: string;
+  pnlToday?: string;
+}
+
+function toRow(s: StrategyResponse): StrategyRow {
+  return {
+    id: s.id,
+    name: s.name,
+    description: s.description ?? "—",
+    status: s.enabled ? "Active" : "Paused",
+    strategy_type: s.strategy_type,
+    timeframe: s.timeframe,
+    enabled: s.enabled,
+    parameters: s.parameters,
+    signalsToday: "—",
+    winRate: "—",
+    pnlToday: "—",
+  };
+}
+
+function strategyColumns(
+  openEdit: (s: StrategyRow) => void,
+): Column<StrategyRow>[] {
+  return [
+    {
+      accessorKey: "name",
+      header: "Strategy",
+      size: "26%",
+      cell: (val, row) => (
+        <div className="stt-name">
+          <strong>{val}</strong>
+          <span>{row.description}</span>
+        </div>
+      ),
+    },
+    {
+      accessorKey: "status",
+      header: "Status",
+      size: "9%",
+      sortable: false,
+      cell: (val) => <StatusPill status={val as StrategyStatus} />,
+    },
+    { accessorKey: "strategy_type", header: "Type", size: "10%" },
+    { accessorKey: "timeframe", header: "Timeframe", size: "8%" },
+    { accessorKey: "signalsToday", header: "Signals Today", size: "8%", sortable: false },
+    { accessorKey: "winRate", header: "Win Rate", size: "7%", sortable: false },
+    {
+      accessorKey: "pnlToday",
+      header: "P&L (Today)",
+      size: "10%",
+      sortable: false,
+      cell: (_v, row) => (
+        <span className={row.enabled ? "positive" : "negative"}>—</span>
+      ),
+    },
+    {
+      accessorKey: "enabled",
+      header: "Performance",
+      size: "10%",
+      sortable: false,
+      cell: (_v, row) => (
+        <TableSparkline
+          points={perfPointsForStrategy(row.id, !row.enabled)}
+          down={!row.enabled}
+        />
+      ),
+    },
+    {
+      accessorKey: "id",
+      header: "Actions",
+      size: "7%",
+      sortable: false,
+      cell: (_v, row) => (
+        <div className="strat-actions">
+          <button
+            className="strat-action-btn"
+            onClick={(e) => {
+              e.stopPropagation();
+              openEdit(row);
+            }}
+            aria-label="Edit"
+          >
+            <Edit2 size={12} />
+          </button>
+          <button
+            className="strat-action-btn"
+            onClick={(e) => e.stopPropagation()}
+            aria-label="More"
+          >
+            <MoreHorizontal size={12} />
+          </button>
+        </div>
+      ),
+    },
+  ];
+}
 
 // ─── Static summary card config ───────────────────────────────────────────────
 
@@ -27,11 +136,11 @@ const summaryCardConfig = [
   {
     label: "Active Strategies",
     icon: ToggleRight,
-    iconBg: "#064b48",
-    iconColor: "#00d084",
+    iconBg: "#1E3A2C",
+    iconColor: "#16C784",
     chartType: "line" as const,
     perfPoints: [5, 9, 7, 14, 10, 18, 14, 22, 19, 27],
-    lineColor: "#00d084",
+    lineColor: "#16C784",
   },
   {
     label: "Total Strategies",
@@ -58,7 +167,7 @@ const summaryCardConfig = [
     iconColor: "#16d0c2",
     chartType: "line" as const,
     perfPoints: [6, 10, 8, 14, 11, 17, 14, 21, 18, 26],
-    lineColor: "#00d084",
+    lineColor: "#16C784",
   },
 ];
 
@@ -94,7 +203,7 @@ function buildPath(pts: number[], width: number, height: number, padY = 4) {
 
 // ─── LineSparkline ────────────────────────────────────────────────────────────
 
-function LineSparkline({ points, color = "#00d084", width = 80, height = 32 }: {
+function LineSparkline({ points, color = "#16C784", width = 80, height = 32 }: {
   points: number[]; color?: string; width?: number; height?: number;
 }) {
   const uid = useId().replace(/:/g, "");
@@ -145,7 +254,7 @@ function BarSparkline({ points, color = "#a78bfa", width = 80, height = 32 }: {
 // ─── TableSparkline ───────────────────────────────────────────────────────────
 
 function TableSparkline({ points, down = false }: { points: number[]; down?: boolean }) {
-  const color = down ? "#ff4d57" : "#00d084";
+  const color = down ? "#EA3943" : "#16C784";
   return <LineSparkline points={points} color={color} width={72} height={26} />;
 }
 
@@ -161,21 +270,21 @@ function DetailEquityChart() {
   return (
     <div className="sdp-equity-chart">
       <div className="sdp-equity-labels">
-        <span style={{ color: "#00d084", fontSize: 8 }}>+20%</span>
-        <span style={{ color: "#7890aa", fontSize: 8 }}>0%</span>
-        <span style={{ color: "#ff4d57", fontSize: 8 }}>-30%</span>
+        <span style={{ color: "#16C784", fontSize: 8 }}>+20%</span>
+        <span style={{ color: "#3E4A5E", fontSize: 8 }}>0%</span>
+        <span style={{ color: "#EA3943", fontSize: 8 }}>-30%</span>
       </div>
       <div className="sdp-equity-area">
         <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H}
           preserveAspectRatio="none" style={{ display: "block" }}>
           <defs>
             <linearGradient id={gradId} x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0%" stopColor="#00d084" stopOpacity="0.4" />
-              <stop offset="100%" stopColor="#00d084" stopOpacity="0" />
+              <stop offset="0%" stopColor="#16C784" stopOpacity="0.4" />
+              <stop offset="100%" stopColor="#16C784" stopOpacity="0" />
             </linearGradient>
           </defs>
           <path d={area} fill={`url(#${gradId})`} />
-          <path d={line} fill="none" stroke="#00d084" strokeWidth="2"
+          <path d={line} fill="none" stroke="#16C784" strokeWidth="2"
             strokeLinecap="round" strokeLinejoin="round" />
         </svg>
         <div className="sdp-equity-axis">
@@ -317,7 +426,7 @@ function DetailPanel({
                   <Edit2 size={11} /> Edit Parameters
                 </button>
               </div>
-              <p style={{ color: "#7890aa", fontSize: 11 }}>
+              <p style={{ color: "#3E4A5E", fontSize: 11 }}>
                 No parameters configured yet.
               </p>
             </div>
@@ -371,7 +480,6 @@ export default function StrategiesPage() {
 
   const [activeFilter, setActiveFilter] = useState("All");
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [searchTerm, setSearchTerm] = useState("");
 
   // Dialog state
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -416,21 +524,21 @@ export default function StrategiesPage() {
     setDialogOpen(true);
   };
 
+  const openEditById = (row: StrategyRow) => {
+    const s = strategies.find((x) => x.id === row.id);
+    if (s) openEdit(s);
+  };
+
   // Derived state
   const statusOf = (s: StrategyResponse): StrategyStatus =>
     s.enabled ? "Active" : "Paused";
 
   const filtered = strategies.filter((s) => {
     const st = statusOf(s);
-    const matchFilter = activeFilter === "All" || st === activeFilter;
-    return matchFilter;
+    return activeFilter === "All" || st === activeFilter;
   });
 
-  const displayRows = filtered.filter((s) =>
-    !searchTerm ||
-    s.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    s.strategy_type.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredRows = filtered.map(toRow);
 
   const selectedStrategy = strategies.find((s) => s.id === selectedId) ?? null;
   // Summary values derived from real data
@@ -495,107 +603,44 @@ export default function StrategiesPage() {
         ))}
       </div>
 
-      {/* ── Filter + search row ── */}
-      <div className="strat-filter-row">
-        <div className="strat-filter-tabs">
-          {filterTabs.map((label) => (
-            <button key={label}
-              className={`strat-filter-tab ${activeFilter === label ? "active" : ""}`}
-              onClick={() => setActiveFilter(label)}>
-              {label} ({filterCounts[label] ?? 0})
-            </button>
-          ))}
-        </div>
-        <div className="strat-filter-right">
-          <div className="strat-search-box">
-            <Search size={12} />
-            <input
-              placeholder="Search strategies..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-            />
-          </div>
-          <button className="strat-select-btn">All Types <ChevronDown size={12} /></button>
-          <button className="strat-select-btn">All Timeframes <ChevronDown size={12} /></button>
-        </div>
-      </div>
-
-      {/* ── Table + Detail panel ── */}
+      {/* ── Filter + search row + table ── */}
       <div className="strat-body">
 
-        {/* Table */}
+        {/* Table with DataTable */}
         <div className="strat-table-wrap panel">
-          {loading ? (
-            <div className="strat-loading">
-              <RefreshCw size={16} className="sd-spinner" />
-              <span>Loading strategies…</span>
-            </div>
-          ) : displayRows.length === 0 ? (
-            <div className="strat-empty">
-              <p>No strategies found.</p>
-              <button className="strat-create-btn" onClick={openCreate} style={{ marginTop: 12 }}>
-                <Plus size={14} /> Create your first strategy
-              </button>
-            </div>
-          ) : (
-            <table className="stt">
-              <thead>
-                <tr>
-                  <th style={{ width: "26%" }}>Strategy</th>
-                  <th style={{ width: "9%" }}>Status</th>
-                  <th style={{ width: "10%" }}>Type</th>
-                  <th style={{ width: "8%" }}>Timeframe</th>
-                  <th style={{ width: "8%" }}>Signals Today</th>
-                  <th style={{ width: "7%" }}>Win Rate</th>
-                  <th style={{ width: "10%" }}>P&amp;L (Today)</th>
-                  <th style={{ width: "10%" }}>Performance</th>
-                  <th style={{ width: "7%" }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {displayRows.map((s) => {
-                  const isDown = !s.enabled;
-                  const pts = perfPointsForStrategy(s.id, isDown);
-                  const selected = selectedId === s.id;
-                  return (
-                    <tr
-                      key={s.id}
-                      className={selected ? "stt-selected" : ""}
-                      onClick={() => setSelectedId(s.id)}
-                    >
-                      <td>
-                        <div className="stt-name">
-                          <strong>{s.name}</strong>
-                          <span>{s.description ?? "—"}</span>
-                        </div>
-                      </td>
-                      <td><StatusPill status={statusOf(s)} /></td>
-                      <td className="stt-muted">{s.strategy_type}</td>
-                      <td className="stt-muted">{s.timeframe}</td>
-                      <td className="stt-muted">—</td>
-                      <td className="stt-muted">—</td>
-                      <td className={s.enabled ? "positive" : "negative"}>—</td>
-                      <td><TableSparkline points={pts} down={isDown} /></td>
-                      <td>
-                        <div className="strat-actions">
-                          <button className="strat-action-btn"
-                            onClick={(e) => { e.stopPropagation(); openEdit(s); }}
-                            aria-label="Edit">
-                            <Edit2 size={12} />
-                          </button>
-                          <button className="strat-action-btn"
-                            onClick={(e) => e.stopPropagation()}
-                            aria-label="More">
-                            <MoreHorizontal size={12} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
+          <DataTable
+            data={filteredRows}
+            columns={strategyColumns(openEditById)}
+            searchPlaceholder="Search strategies…"
+            enablePagination={filteredRows.length > 10}
+            pageSize={10}
+            isLoading={loading}
+            onRowClick={(row) => setSelectedId(row.id)}
+            isRowSelected={(row) => row.id === selectedId}
+            toolbarLeft={
+              <div className="strat-filter-tabs">
+                {filterTabs.map((label) => (
+                  <button
+                    key={label}
+                    className={`strat-filter-tab ${activeFilter === label ? "active" : ""}`}
+                    onClick={() => setActiveFilter(label)}
+                  >
+                    {label} ({filterCounts[label] ?? 0})
+                  </button>
+                ))}
+              </div>
+            }
+            toolbarRight={
+              <div style={{ display: "flex", gap: 6 }}>
+                <button className="strat-select-btn">
+                  All Types
+                </button>
+                <button className="strat-select-btn">
+                  All Timeframes
+                </button>
+              </div>
+            }
+          />
         </div>
 
         {/* Detail panel */}

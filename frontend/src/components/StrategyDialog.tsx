@@ -135,7 +135,7 @@ export default function StrategyDialog({ strategy, open, onClose, onSaved }: Str
       <div className="sd-overlay" onClick={onClose} />
 
       {/* Modal */}
-      <div className="sd-modal" role="dialog" aria-modal="true" aria-label={isEdit ? "Edit Strategy" : "Create Strategy"}>
+      <div className="sd-modal" role="dialog" aria-modal="true" aria-label={isEdit ? "Edit Strategy" : "Create Strategy"} onClick={(e) => e.stopPropagation()}>
 
         {/* ── Header ── */}
         <div className="sd-header">

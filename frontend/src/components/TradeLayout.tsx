@@ -23,6 +23,14 @@ export default function TradeLayout() {
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
       />
+      {/* Backdrop — only visible when sidebar is open on mobile */}
+      {sidebarOpen && (
+        <div
+          className="sidebar-backdrop"
+          onClick={() => setSidebarOpen(false)}
+          aria-hidden="true"
+        />
+      )}
       <main className="trade-main">
         <TradeHeader
           dark={dark}

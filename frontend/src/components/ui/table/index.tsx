@@ -1,31 +1,47 @@
-/* eslint-disable react-hooks/set-state-in-effect */
+/* eslint-disable react-hooks/exhaustive-deps */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import React, { useState, useEffect, type JSX } from 'react';
-import { 
-  ChevronLeft, 
-  ChevronRight, 
-  ChevronsLeft, 
-  ChevronsRight, 
-  Search, 
-  ArrowUpDown, 
-  ArrowUp, 
-  ArrowDown, 
-  Loader2 
+import {
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  Search,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  Loader2,
+  X,
 } from 'lucide-react';
 
 // ============================================
 // TYPE DEFINITIONS
 // ============================================
 
-interface Column<T> {
+export interface Column<T> {
   accessorKey: keyof T;
   header: string;
   size?: string;
+  sortable?: boolean;
   cell?: (value: any, row: T) => React.ReactNode;
 }
 
-interface DataTableProps<T> {
+export interface FilterOption {
+  label: string;
+  value: string;
+}
+
+export interface ColumnFilter<T> {
+  /** Which column key this filter targets */
+  accessorKey: keyof T;
+  /** Label shown in the filter dropdown button */
+  label: string;
+  /** All available options */
+  options: FilterOption[];
+}
+
+export interface DataTableProps<T> {
   data: T[];
   columns: Column<T>[];
   enableSearch?: boolean;
@@ -35,6 +51,18 @@ interface DataTableProps<T> {
   searchPlaceholder?: string;
   isSSEActive?: boolean;
   isLoading?: boolean;
+  /** Column-based filter dropdowns rendered next to the search bar */
+  columnFilters?: ColumnFilter<T>[];
+  /** Extra content in the toolbar area (e.g. status-tab group) */
+  toolbarLeft?: React.ReactNode;
+  /** Additional controls in the right portion of the toolbar */
+  toolbarRight?: React.ReactNode;
+  /** Callback when a row is clicked */
+  onRowClick?: (row: T) => void;
+  /** Function to determine if a row should be highlighted */
+  isRowSelected?: (row: T) => boolean;
+  /** Override class on the wrapper div */
+  className?: string;
 }
 
 interface SortingState {
@@ -46,238 +74,306 @@ interface SortingState {
 // REUSABLE DataTable COMPONENT
 // ============================================
 
-function DataTable<T extends Record<string, any>>({ 
-  data, 
-  columns, 
+function DataTable<T extends Record<string, any>>({
+  data,
+  columns,
   enableSearch = true,
   enablePagination = true,
   enableSorting = true,
   pageSize = 10,
-  searchPlaceholder = 'Search...',
+  searchPlaceholder = 'Search…',
   isSSEActive = false,
   isLoading = false,
+  columnFilters = [],
+  toolbarLeft,
+  toolbarRight,
+  onRowClick,
+  isRowSelected,
+  className = '',
 }: DataTableProps<T>): JSX.Element {
   const [sorting, setSorting] = useState<SortingState>({ column: null, direction: null });
-  const [filtering, setFiltering] = useState<string>('');
-  const [currentPage, setCurrentPage] = useState<number>(0);
-  const [rowsPerPage, setRowsPerPage] = useState<number>(pageSize);
+  const [globalFilter, setGlobalFilter] = useState('');
+  const [activeFilters, setActiveFilters] = useState<Record<string, string>>({});
+  const [openDropdown, setOpenDropdown] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(pageSize);
 
-  // Filter data
-  let filteredData = data;
-  if (enableSearch && filtering) {
-    filteredData = data.filter(row =>
+  // ── close dropdown on outside click ──────────────────────────────────────
+  useEffect(() => {
+    if (!openDropdown) return;
+    const handler = () => setOpenDropdown(null);
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [openDropdown]);
+
+  // ── filter ────────────────────────────────────────────────────────────────
+  let processed = data;
+
+  if (enableSearch && globalFilter) {
+    processed = processed.filter(row =>
       columns.some(col => {
-        const value = row[col.accessorKey];
-        return value?.toString().toLowerCase().includes(filtering.toLowerCase());
+        const val = row[col.accessorKey];
+        return val?.toString().toLowerCase().includes(globalFilter.toLowerCase());
       })
     );
   }
 
-  // Sort data
+  Object.entries(activeFilters).forEach(([key, val]) => {
+    if (!val) return;
+    processed = processed.filter(row => row[key as keyof T]?.toString() === val);
+  });
+
+  // ── sort ──────────────────────────────────────────────────────────────────
   if (enableSorting && sorting.column) {
-    filteredData = [...filteredData].sort((a, b) => {
-      const aVal = a[sorting.column as keyof T];
-      const bVal = b[sorting.column as keyof T];
-      if (aVal < bVal) return sorting.direction === 'asc' ? -1 : 1;
-      if (aVal > bVal) return sorting.direction === 'asc' ? 1 : -1;
+    processed = [...processed].sort((a, b) => {
+      const av = a[sorting.column as keyof T];
+      const bv = b[sorting.column as keyof T];
+      if (av < bv) return sorting.direction === 'asc' ? -1 : 1;
+      if (av > bv) return sorting.direction === 'asc' ? 1 : -1;
       return 0;
     });
   }
 
-  // Paginate data
-  const totalPages = Math.ceil(filteredData.length / rowsPerPage);
-  const paginatedData = enablePagination
-    ? filteredData.slice(currentPage * rowsPerPage, (currentPage + 1) * rowsPerPage)
-    : filteredData;
+  // ── paginate ──────────────────────────────────────────────────────────────
+  const totalItems = processed.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / rowsPerPage));
+  const paginated = enablePagination
+    ? processed.slice(currentPage * rowsPerPage, (currentPage + 1) * rowsPerPage)
+    : processed;
 
-  // Create empty rows to maintain fixed height
-  const emptyRowsCount = Math.max(0, rowsPerPage - paginatedData.length);
-  const emptyRows = Array(emptyRowsCount).fill(null);
+  // reset page when filters/search change
+  useEffect(() => { setCurrentPage(0); }, [globalFilter, JSON.stringify(activeFilters), rowsPerPage]);
 
-  const handleSort = (columnKey: string): void => {
+  const handleSort = (key: string) => {
     if (!enableSorting) return;
     setSorting(prev => ({
-      column: columnKey,
-      direction: prev.column === columnKey && prev.direction === 'asc' ? 'desc' : 'asc',
+      column: key,
+      direction: prev.column === key && prev.direction === 'asc' ? 'desc' : 'asc',
     }));
   };
 
-  useEffect(() => {
-    setCurrentPage(0);
-  }, [filtering, rowsPerPage]);
+  const setColumnFilter = (key: string, val: string) => {
+    setActiveFilters(prev => ({ ...prev, [key]: val }));
+    setOpenDropdown(null);
+  };
+
+  const clearFilter = (key: string) => {
+    setActiveFilters(prev => { const n = { ...prev }; delete n[key]; return n; });
+  };
+
+  const hasActiveFilters = Object.values(activeFilters).some(Boolean) || !!globalFilter;
+
+  const clearAll = () => {
+    setGlobalFilter('');
+    setActiveFilters({});
+  };
+
+  const startItem = totalItems === 0 ? 0 : currentPage * rowsPerPage + 1;
+  const endItem = Math.min((currentPage + 1) * rowsPerPage, totalItems);
 
   return (
-    <div className="w-full space-y-4">
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-4">
-        {enableSearch && (
-          <div className="relative max-w-xs">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
-            <input
-              type="text"
-              value={filtering}
-              onChange={e => setFiltering(e.target.value)}
-              placeholder={searchPlaceholder}
-              className="w-full pl-9 pr-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            />
-          </div>
-        )}
-      </div>
+    <div className={`ts-dt ${className}`}>
 
-      {/* SSE Status */}
-      {isSSEActive && (
-        <div className="flex items-center gap-2 p-3 bg-blue-50 border border-blue-200 rounded-lg">
-          <Loader2 className="w-4 h-4 text-blue-600 animate-spin" />
-          <span className="text-sm text-blue-800 font-medium">
-            SSE Active - Real-time updates enabled
-          </span>
+      {/* ── Toolbar ── */}
+      {(enableSearch || columnFilters.length > 0 || toolbarLeft || toolbarRight) && (
+        <div className="ts-dt-toolbar">
+          {/* left slot */}
+          {toolbarLeft && <div className="ts-dt-toolbar-left">{toolbarLeft}</div>}
+
+          {/* search + column filters */}
+          <div className="ts-dt-toolbar-filters">
+            {enableSearch && (
+              <div className="ts-dt-search">
+                <Search className="ts-dt-search-icon" size={13} />
+                <input
+                  type="text"
+                  value={globalFilter}
+                  onChange={e => setGlobalFilter(e.target.value)}
+                  placeholder={searchPlaceholder}
+                />
+                {globalFilter && (
+                  <button className="ts-dt-search-clear" onClick={() => setGlobalFilter('')} aria-label="Clear search">
+                    <X size={11} />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {columnFilters.map(cf => {
+              const active = activeFilters[cf.accessorKey as string];
+              const isOpen = openDropdown === cf.accessorKey as string;
+              const selectedLabel = cf.options.find(o => o.value === active)?.label;
+              return (
+                <div
+                  key={cf.accessorKey as string}
+                  className="ts-dt-filter-wrap"
+                  onMouseDown={e => e.stopPropagation()}
+                >
+                  <button
+                    className={`ts-dt-filter-btn ${active ? 'is-active' : ''}`}
+                    onClick={() => setOpenDropdown(isOpen ? null : cf.accessorKey as string)}
+                  >
+                    {selectedLabel ?? cf.label}
+                    <ChevronRight className={`ts-dt-filter-chevron ${isOpen ? 'is-open' : ''}`} size={11} />
+                    {active && (
+                      <span
+                        className="ts-dt-filter-clear"
+                        onClick={e => { e.stopPropagation(); clearFilter(cf.accessorKey as string); }}
+                        role="button"
+                        aria-label="Clear filter"
+                      >
+                        <X size={9} />
+                      </span>
+                    )}
+                  </button>
+                  {isOpen && (
+                    <div className="ts-dt-filter-menu">
+                      <button
+                        className={`ts-dt-filter-opt ${!active ? 'is-selected' : ''}`}
+                        onClick={() => setColumnFilter(cf.accessorKey as string, '')}
+                      >
+                        All
+                      </button>
+                      {cf.options.map(opt => (
+                        <button
+                          key={opt.value}
+                          className={`ts-dt-filter-opt ${active === opt.value ? 'is-selected' : ''}`}
+                          onClick={() => setColumnFilter(cf.accessorKey as string, opt.value)}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            {hasActiveFilters && (
+              <button className="ts-dt-clear-all" onClick={clearAll}>
+                <X size={10} /> Clear all
+              </button>
+            )}
+          </div>
+
+          {/* right slot */}
+          {toolbarRight && <div className="ts-dt-toolbar-right">{toolbarRight}</div>}
         </div>
       )}
 
-      {/* Table */}
-      <div className="overflow-x-auto border border-gray-200 rounded-lg shadow-sm">
-        <table className="w-full">
-          <thead className="bg-linear-to-r from-gray-100 to-gray-200">
+      {/* ── SSE badge ── */}
+      {isSSEActive && (
+        <div className="ts-dt-sse">
+          <Loader2 size={12} className="ts-dt-spin" />
+          <span>Live — real-time updates active</span>
+        </div>
+      )}
+
+      {/* ── Table ── */}
+      <div className="ts-dt-scroll">
+        <table className="ts-dt-table">
+          <thead>
             <tr>
-              {columns.map(col => (
-                <th
-                  key={String(col.accessorKey)}
-                  className="px-6 py-4 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider"
-                  style={{ width: col.size }}
-                >
-                  <div
-                    className={`flex items-center gap-2 ${
-                      enableSorting ? 'cursor-pointer select-none hover:text-blue-600 transition-colors' : ''
-                    }`}
-                    onClick={() => handleSort(String(col.accessorKey))}
+              {columns.map(col => {
+                const isSorted = sorting.column === String(col.accessorKey);
+                const canSort = enableSorting && col.sortable !== false;
+                return (
+                  <th
+                    key={String(col.accessorKey)}
+                    style={col.size ? { width: col.size } : undefined}
+                    className={canSort ? 'is-sortable' : ''}
+                    onClick={() => canSort && handleSort(String(col.accessorKey))}
+                    aria-sort={isSorted ? (sorting.direction === 'asc' ? 'ascending' : 'descending') : undefined}
                   >
-                    {col.header}
-                    {enableSorting && (
-                      <span className="text-gray-400">
-                        {sorting.column === String(col.accessorKey) && sorting.direction === 'asc' ? (
-                          <ArrowUp className="w-4 h-4 text-blue-600" />
-                        ) : sorting.column === String(col.accessorKey) && sorting.direction === 'desc' ? (
-                          <ArrowDown className="w-4 h-4 text-blue-600" />
-                        ) : (
-                          <ArrowUpDown className="w-4 h-4" />
-                        )}
-                      </span>
-                    )}
-                  </div>
-                </th>
-              ))}
+                    <div className="ts-dt-th-inner">
+                      <span>{col.header}</span>
+                      {canSort && (
+                        <span className="ts-dt-sort-icon" aria-hidden="true">
+                          {isSorted && sorting.direction === 'asc' ? (
+                            <ArrowUp size={11} />
+                          ) : isSorted && sorting.direction === 'desc' ? (
+                            <ArrowDown size={11} />
+                          ) : (
+                            <ArrowUpDown size={11} />
+                          )}
+                        </span>
+                      )}
+                    </div>
+                  </th>
+                );
+              })}
             </tr>
           </thead>
-          <tbody className="bg-white divide-y divide-gray-200">
+          <tbody>
             {isLoading ? (
-              <>
-                {Array(rowsPerPage).fill(null).map((_, idx) => (
-                  <tr key={`loading-${idx}`} className="h-14">
-                    <td colSpan={columns.length} className="px-6 py-4 text-center">
-                      {idx === Math.floor(rowsPerPage / 2) && (
-                        <div className="flex flex-col items-center justify-center gap-3">
-                          <Loader2 className="w-8 h-8 text-blue-600 animate-spin" />
-                          <span className="text-gray-500">Loading data...</span>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </>
-            ) : paginatedData.length === 0 && emptyRowsCount === rowsPerPage ? (
-              <>
-                {Array(rowsPerPage).fill(null).map((_, idx) => (
-                  <tr key={`no-data-${idx}`} className="h-14">
-                    <td colSpan={columns.length} className="px-6 py-4 text-center">
-                      {idx === Math.floor(rowsPerPage / 2) && (
-                        <span className="text-gray-500">No data available</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </>
+              <tr>
+                <td colSpan={columns.length} className="ts-dt-state-cell">
+                  <div className="ts-dt-state">
+                    <Loader2 size={18} className="ts-dt-spin" />
+                    <span>Loading…</span>
+                  </div>
+                </td>
+              </tr>
+            ) : paginated.length === 0 ? (
+              <tr>
+                <td colSpan={columns.length} className="ts-dt-state-cell">
+                  <div className="ts-dt-state">
+                    <span>No data found</span>
+                  </div>
+                </td>
+              </tr>
             ) : (
-              <>
-                {paginatedData.map((row, idx) => (
-                  <tr key={idx} className="hover:bg-gray-50 transition-colors">
-                    {columns.map(col => (
-                      <td key={String(col.accessorKey)} className="px-6 py-4 text-sm text-gray-900">
-                        {col.cell ? col.cell(row[col.accessorKey], row) : row[col.accessorKey]}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-                {emptyRows.map((_, idx) => (
-                  <tr key={`empty-${idx}`} className="h-14">
-                    {columns.map(col => (
-                      <td key={String(col.accessorKey)} className="px-6 py-4 text-sm text-gray-300">
-                        &nbsp;
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </>
+              paginated.map((row, idx) => (
+                <tr
+                  key={idx}
+                  className={`${onRowClick ? 'is-clickable' : ''} ${isRowSelected?.(row) ? 'is-selected' : ''}`}
+                  onClick={() => onRowClick?.(row)}
+                >
+                  {columns.map(col => (
+                    <td key={String(col.accessorKey)}>
+                      {col.cell ? col.cell(row[col.accessorKey], row) : row[col.accessorKey]}
+                    </td>
+                  ))}
+                </tr>
+              ))
             )}
           </tbody>
         </table>
       </div>
 
-      {/* Pagination */}
-      {enablePagination && (
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <span className="text-sm text-gray-700">Page Size:</span>
+      {/* ── Pagination ── */}
+      {enablePagination && !isLoading && (
+        <div className="ts-dt-pagination">
+          <div className="ts-dt-page-size">
+            <span>Rows</span>
             <select
               value={rowsPerPage}
               onChange={e => setRowsPerPage(Number(e.target.value))}
-              className="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
             >
-              {[5, 10, 20, 50, 100].map(size => (
-                <option key={size} value={size}>
-                  {size}
-                </option>
+              {[5, 10, 20, 50, 100].map(s => (
+                <option key={s} value={s}>{s}</option>
               ))}
             </select>
           </div>
 
-          <div className="flex items-center gap-4">
-            <span className="text-sm text-gray-700 font-medium">
-              {filteredData.length === 0 ? 0 : currentPage * rowsPerPage + 1} to {Math.min((currentPage + 1) * rowsPerPage, filteredData.length)} of {filteredData.length}
-            </span>
-            
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setCurrentPage(0)}
-                disabled={currentPage === 0 || isLoading}
-                className="p-2 border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                <ChevronsLeft className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => setCurrentPage(p => Math.max(0, p - 1))}
-                disabled={currentPage === 0 || isLoading}
-                className="p-2 border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <span className="text-sm text-gray-700 font-medium px-2">
-                Page {currentPage + 1} of {totalPages || 1}
-              </span>
-              <button
-                onClick={() => setCurrentPage(p => Math.min(totalPages - 1, p + 1))}
-                disabled={currentPage >= totalPages - 1 || isLoading}
-                className="p-2 border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => setCurrentPage(totalPages - 1)}
-                disabled={currentPage >= totalPages - 1 || isLoading}
-                className="p-2 border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                <ChevronsRight className="w-4 h-4" />
-              </button>
-            </div>
+          <span className="ts-dt-page-info">
+            {startItem}–{endItem} of {totalItems}
+          </span>
+
+          <div className="ts-dt-page-btns">
+            <button onClick={() => setCurrentPage(0)} disabled={currentPage === 0} aria-label="First page">
+              <ChevronsLeft size={13} />
+            </button>
+            <button onClick={() => setCurrentPage(p => Math.max(0, p - 1))} disabled={currentPage === 0} aria-label="Previous page">
+              <ChevronLeft size={13} />
+            </button>
+            <span className="ts-dt-page-num">{currentPage + 1} / {totalPages}</span>
+            <button onClick={() => setCurrentPage(p => Math.min(totalPages - 1, p + 1))} disabled={currentPage >= totalPages - 1} aria-label="Next page">
+              <ChevronRight size={13} />
+            </button>
+            <button onClick={() => setCurrentPage(totalPages - 1)} disabled={currentPage >= totalPages - 1} aria-label="Last page">
+              <ChevronsRight size={13} />
+            </button>
           </div>
         </div>
       )}

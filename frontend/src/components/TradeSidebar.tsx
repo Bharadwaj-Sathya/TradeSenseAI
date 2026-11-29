@@ -88,7 +88,7 @@ export default function TradeSidebar({ isOpen = false, onClose }: TradeSidebarPr
           className={`nav-item ${location.pathname === "/" || location.pathname === "/dashboard" ? "active" : ""}`}
           to="/"
         >
-          <Home size={16} />
+          <Home size={15} />
           Dashboard
         </Link>
         {navSections.map((section) => (
@@ -100,7 +100,7 @@ export default function TradeSidebar({ isOpen = false, onClose }: TradeSidebarPr
                 key={label}
                 to={href}
               >
-                <Icon size={16} />
+                <Icon size={15} />
                 {label}
               </Link>
             ))}
@@ -110,11 +110,11 @@ export default function TradeSidebar({ isOpen = false, onClose }: TradeSidebarPr
 
       <div className="ai-card">
         <div className="ai-icon">
-          <Bot size={21} />
+          <Bot size={20} />
         </div>
-        <strong>TradeSense AI</strong>
+        <strong>AI Engine</strong>
         <b>
-          <i /> Engine Online
+          <i /> Live
         </b>
         <div className="ai-scan">
           <span>Scanning</span>
@@ -123,11 +123,11 @@ export default function TradeSidebar({ isOpen = false, onClose }: TradeSidebarPr
         <div className="ai-detections">
           <div>
             <strong>18</strong>
-            <span>signals detected</span>
+            <span>signals</span>
           </div>
           <div>
             <strong>4</strong>
-            <span>high-confidence setups</span>
+            <span>high confidence</span>
           </div>
         </div>
         <p>"Discipline is the real edge."</p>

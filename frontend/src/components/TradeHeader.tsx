@@ -153,35 +153,19 @@ export default function TradeHeader({
 
   return (
     <header
-      className="
-        flex
-        h-[62px]
-        w-full
-        items-center
-        gap-0
-        border-b
-        border-slate-800/80
-        bg-[#071321]
-        px-3
-        text-slate-300
-      "
+      className={`flex h-[62px] w-full shrink-0 items-center gap-0 border-b px-3 ${
+        dark
+          ? "border-[#1E222C] bg-[#13161C] text-[#9499A5]"
+          : "border-[#E4E6EB] bg-white text-[#6B7280]"
+      }`}
     >
-      {/* Mobile hamburger */}
+      {/* Hamburger — visible on mobile, hidden on desktop where sidebar is always shown */}
       <button
-        className="
-          mr-2
-          hidden
-          h-9
-          w-9
-          items-center
-          justify-center
-          rounded-md
-          text-slate-400
-          transition
-          hover:bg-slate-800
-          hover:text-white
-          md:flex
-        "
+        className={`mr-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-md transition lg:hidden ${
+          dark
+            ? "text-[#555C6E] hover:bg-[#1E222C] hover:text-[#E4E6EB]"
+            : "text-[#9CA3AF] hover:bg-[#F3F4F6] hover:text-[#111827]"
+        }`}
         onClick={onMenuOpen}
         aria-label="Open menu"
       >
@@ -190,121 +174,54 @@ export default function TradeHeader({
 
       {/* Search */}
       <div
-        className="
-          flex
-          h-[42px]
-          w-[378px]
-          shrink-0
-          items-center
-          rounded-md
-          border
-          border-slate-700
-          bg-[#0b1b2d]
-          px-3
-          text-slate-500
-        "
+        className={`flex h-[38px] w-[320px] shrink-0 items-center rounded-lg border px-3 ${
+          dark
+            ? "border-[#252A35] bg-[#1E222C] text-[#555C6E]"
+            : "border-[#E4E6EB] bg-[#F3F4F6] text-[#9CA3AF]"
+        }`}
       >
-        <Search size={15} className="mr-2 shrink-0" />
-
+        <Search size={14} className="mr-2 shrink-0 opacity-60" />
         <input
-          className="
-            min-w-0
-            flex-1
-            bg-transparent
-            text-[13px]
-            text-slate-300
-            outline-none
-            placeholder:text-slate-500
-          "
-          placeholder="Search symbols, strategies, or insights..."
+          className={`min-w-0 flex-1 bg-transparent text-[13px] outline-none ${
+            dark ? "text-[#E4E6EB] placeholder:text-[#555C6E]" : "text-[#111827] placeholder:text-[#9CA3AF]"
+          }`}
+          placeholder="Search symbols, strategies..."
         />
-
         <kbd
-          className="
-            ml-2
-            hidden
-            whitespace-nowrap
-            text-[10px]
-            text-slate-500
-            lg:block
-          "
+          className={`ml-2 hidden whitespace-nowrap rounded px-1 py-0.5 text-[10px] lg:block ${
+            dark ? "bg-[#252A35] text-[#555C6E]" : "bg-[#E4E6EB] text-[#9CA3AF]"
+          }`}
         >
-          Ctrl + K
+          ⌘K
         </kbd>
       </div>
 
       {/* ── Inline tickers ── */}
-      <div
-        className="
-          flex
-          min-w-0
-          flex-1
-          items-center
-          overflow-hidden
-        "
-      >
+      <div className="flex min-w-0 flex-1 items-center overflow-hidden">
         {tickers.map(({ name, key }) => {
           const index = indices[key];
-
           const price = index?.price;
           const changePercent = index?.change_percent;
-
-          const isNegative =
-            changePercent !== null &&
-            changePercent !== undefined &&
-            changePercent < 0;
+          const isNegative = changePercent !== null && changePercent !== undefined && changePercent < 0;
 
           return (
             <div
-              className="
-                flex
-                h-[34px]
-                shrink-0
-                items-center
-                border-r
-                border-slate-800
-                px-3
-                text-[11px]
-              "
               key={name}
+              className={`flex h-[34px] shrink-0 items-center border-r px-3 text-[11px] ${
+                dark ? "border-[#1E222C]" : "border-[#E4E6EB]"
+              }`}
             >
-              <span
-                className="
-                  mr-2
-                  whitespace-nowrap
-                  font-medium
-                  text-slate-500
-                "
-              >
+              <span className={`mr-2 whitespace-nowrap font-medium ${dark ? "text-[#555C6E]" : "text-[#9CA3AF]"}`}>
                 {name}
               </span>
-
-              <span
-                className="
-                  mr-2
-                  whitespace-nowrap
-                  font-semibold
-                  tabular-nums
-                  text-slate-200
-                "
-              >
+              <span className={`mr-2 whitespace-nowrap font-semibold tabular-nums ${dark ? "text-[#E4E6EB]" : "text-[#111827]"}`}>
                 {price !== null && price !== undefined
-                  ? price.toLocaleString("en-IN", {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    })
+                  ? price.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
                   : "--"}
               </span>
-
-              <span
-                className={`whitespace-nowrap font-semibold tabular-nums ${
-                  isNegative ? "text-red-500" : "text-emerald-500"
-                }`}
-              >
+              <span className={`whitespace-nowrap font-semibold tabular-nums ${isNegative ? "text-[#EA3943]" : "text-[#16C784]"}`}>
                 {changePercent !== null && changePercent !== undefined
-                  ? `${
-                      changePercent >= 0 ? "+" : ""
-                    }${changePercent.toFixed(2)}%`
+                  ? `${changePercent >= 0 ? "+" : ""}${changePercent.toFixed(2)}%`
                   : "--"}
               </span>
             </div>
@@ -313,170 +230,55 @@ export default function TradeHeader({
       </div>
 
       {/* Date & time */}
-      <time
-        className="
-          ml-5
-          shrink-0
-          whitespace-nowrap
-          text-[11px]
-          font-medium
-          text-slate-400
-        "
-      >
+      <time className={`ml-4 hidden shrink-0 whitespace-nowrap text-[11px] font-medium lg:block ${dark ? "text-[#555C6E]" : "text-[#9CA3AF]"}`}>
         {dateLabel}&nbsp; {timeLabel}
       </time>
 
       {/* Market status */}
       <div
-        className={`
-    ml-3
-    flex
-    shrink-0
-    items-center
-    gap-1.5
-    whitespace-nowrap
-    text-[12px]
-    font-medium
-    ${
-      marketStatus === "OPEN"
-        ? "text-emerald-400"
-        : marketStatus === "PRE_OPEN"
-          ? "text-orange-400"
-          : "text-red-400"
-    }
-  `}
+        className={`ml-3 flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] font-semibold ${
+          marketStatus === "OPEN" ? "text-[#16C784]" : marketStatus === "PRE_OPEN" ? "text-[#F59E0B]" : "text-[#EA3943]"
+        }`}
       >
-        <i
-          className={`
-      block
-      h-1.5
-      w-1.5
-      rounded-full
-      ${
-        marketStatus === "OPEN"
-          ? "bg-emerald-400"
-          : marketStatus === "PRE_OPEN"
-            ? "bg-orange-400"
-            : "bg-red-400"
-      }
-    `}
-        />
-
-        {marketStatus === "OPEN"
-          ? "Market Open"
-          : marketStatus === "PRE_OPEN"
-            ? "Pre-Open"
-            : "Market Closed"}
+        <i className={`block h-1.5 w-1.5 rounded-full ${
+          marketStatus === "OPEN" ? "bg-[#16C784]" : marketStatus === "PRE_OPEN" ? "bg-[#F59E0B]" : "bg-[#EA3943]"
+        }`} />
+        {marketStatus === "OPEN" ? "Live" : marketStatus === "PRE_OPEN" ? "Pre-Open" : "Closed"}
       </div>
 
       {/* Theme toggle */}
       <button
-        className="
-          ml-5
-          flex
-          h-8
-          w-8
-          shrink-0
-          items-center
-          justify-center
-          rounded-md
-          text-slate-400
-          transition
-          hover:bg-slate-800
-          hover:text-slate-200
-        "
+        className={`ml-4 flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition ${
+          dark ? "text-[#555C6E] hover:bg-[#1E222C] hover:text-[#E4E6EB]" : "text-[#9CA3AF] hover:bg-[#F3F4F6] hover:text-[#111827]"
+        }`}
         onClick={onToggleDark}
         aria-label="Toggle theme"
       >
-        {dark ? <Sun size={16} /> : <Moon size={16} />}
+        {dark ? <Sun size={15} /> : <Moon size={15} />}
       </button>
 
       {/* Notifications */}
       <button
-        className="
-          relative
-          ml-2
-          flex
-          h-8
-          w-8
-          shrink-0
-          items-center
-          justify-center
-          rounded-md
-          text-slate-400
-          transition
-          hover:bg-slate-800
-          hover:text-slate-200
-        "
+        className={`relative ml-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition ${
+          dark ? "text-[#555C6E] hover:bg-[#1E222C] hover:text-[#E4E6EB]" : "text-[#9CA3AF] hover:bg-[#F3F4F6] hover:text-[#111827]"
+        }`}
         aria-label="Notifications"
       >
-        <Bell size={17} />
-
-        <b
-          className="
-            absolute
-            -right-0.5
-            -top-0.5
-            flex
-            h-3.5
-            min-w-3.5
-            items-center
-            justify-center
-            rounded-full
-            bg-red-500
-            px-1
-            text-[8px]
-            font-bold
-            leading-none
-            text-white
-          "
-        >
+        <Bell size={16} />
+        <b className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[#EA3943] px-1 text-[8px] font-bold leading-none text-white">
           3
         </b>
       </button>
 
       {/* Profile */}
-      <div
-        className="
-          ml-2
-          flex
-          shrink-0
-          items-center
-          gap-2
-          pl-1
-        "
-      >
-        <span
-          className="
-            flex
-            h-9
-            w-9
-            items-center
-            justify-center
-            rounded-full
-            bg-blue-600
-            text-[12px]
-            font-semibold
-            text-white
-          "
-        >
+      <div className="ml-2 flex shrink-0 items-center gap-2 pl-1">
+        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FF7A1A] text-[11px] font-bold text-white">
           BS
         </span>
-
-        <strong
-          className="
-            hidden
-            whitespace-nowrap
-            text-[12px]
-            font-medium
-            text-slate-300
-            xl:block
-          "
-        >
+        <strong className={`hidden whitespace-nowrap text-[12px] font-medium xl:block ${dark ? "text-[#E4E6EB]" : "text-[#111827]"}`}>
           Bharadwaj
         </strong>
-
-        <ChevronDown size={13} className="text-slate-500" />
+        <ChevronDown size={12} className={dark ? "text-[#555C6E]" : "text-[#9CA3AF]"} />
       </div>
     </header>
   );

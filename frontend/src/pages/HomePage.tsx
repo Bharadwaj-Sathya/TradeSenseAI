@@ -8,24 +8,57 @@ import {
   TrendingUp,
   WalletCards,
 } from "lucide-react";
-import { type ComponentType, type ReactNode } from "react";
+import { type ComponentType } from "react";
 import afternoonBackground from "../assets/afternoon-bg.png";
 import eveningBackground from "../assets/evening-bg.png";
 import morningBackground from "../assets/morning-bg.png";
 import { useEffect, useState } from "react";
+import DataTable, { type Column } from "../components/ui/table";
 
-const strategies = [
-  ["VWAP Trend Following", "12", "+₹620", "(+2.4%)", "75%"],
-  ["Opening Range Breakout", "8", "+₹410", "(+1.8%)", "62%"],
-  ["Momentum Breakout", "15", "+₹980", "(+3.1%)", "73%"],
-  ["EMA Trend Strategy", "6", "+₹230", "(+1.1%)", "67%"],
+interface MarketWatchRow {
+  symbol: string;
+  ltp: string;
+  change: string;
+  changeDirection: "up" | "down";
+}
+
+interface StrategyRow {
+  name: string;
+  status: string;
+  signalsToday: string;
+  pnlToday: string;
+  pnlNote: string;
+  winRate: string;
+}
+
+interface SignalRow {
+  time: string;
+  symbol: string;
+  signal: "BUY" | "SELL";
+  strategy: string;
+  price: string;
+}
+
+const marketWatchData: MarketWatchRow[] = [
+  { symbol: "NIFTY 50", ltp: "25,482.30", change: "+0.82%", changeDirection: "up" },
+  { symbol: "BANKNIFTY", ltp: "57,214.65", change: "+1.11%", changeDirection: "up" },
+  { symbol: "SENSEX", ltp: "83,421.12", change: "+0.63%", changeDirection: "up" },
+  { symbol: "INDIA VIX", ltp: "11.24", change: "-2.18%", changeDirection: "down" },
 ];
-const signals = [
-  ["09:52", "RELIANCE", "BUY", "VWAP", "₹2,842.10"],
-  ["09:47", "HDFCBANK", "SELL", "ORB", "₹1,642.50"],
-  ["09:41", "INFY", "BUY", "Momentum", "₹1,521.30"],
-  ["09:36", "TCS", "SELL", "EMA", "₹4,312.20"],
-  ["09:28", "ICICIBANK", "BUY", "VWAP", "₹1,186.75"],
+
+const activeStrategiesData: StrategyRow[] = [
+  { name: "VWAP Trend Following", status: "Active", signalsToday: "12", pnlToday: "+₹620", pnlNote: "(+2.4%)", winRate: "75%" },
+  { name: "Opening Range Breakout", status: "Active", signalsToday: "8", pnlToday: "+₹410", pnlNote: "(+1.8%)", winRate: "62%" },
+  { name: "Momentum Breakout", status: "Active", signalsToday: "15", pnlToday: "+₹980", pnlNote: "(+3.1%)", winRate: "73%" },
+  { name: "EMA Trend Strategy", status: "Active", signalsToday: "6", pnlToday: "+₹230", pnlNote: "(+1.1%)", winRate: "67%" },
+];
+
+const recentSignalsData: SignalRow[] = [
+  { time: "09:52", symbol: "RELIANCE", signal: "BUY", strategy: "VWAP", price: "₹2,842.10" },
+  { time: "09:47", symbol: "HDFCBANK", signal: "SELL", strategy: "ORB", price: "₹1,642.50" },
+  { time: "09:41", symbol: "INFY", signal: "BUY", strategy: "Momentum", price: "₹1,521.30" },
+  { time: "09:36", symbol: "TCS", signal: "SELL", strategy: "EMA", price: "₹4,312.20" },
+  { time: "09:28", symbol: "ICICIBANK", signal: "BUY", strategy: "VWAP", price: "₹1,186.75" },
 ];
 
 function Sparkline({ down = false }: { down?: boolean }) {
@@ -43,22 +76,6 @@ function Sparkline({ down = false }: { down?: boolean }) {
             : "1,22 10,17 18,20 28,11 37,15 47,8 56,10 66,3 79,5"
         }
       />
-    </svg>
-  );
-}
-
-function LayersIcon(props: React.ComponentProps<typeof Activity>) {
-  return (
-    <svg
-      {...props}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-    >
-      <path d="m12 2 9 5-9 5-9-5 9-5Z" />
-      <path d="m3 12 9 5 9-5" />
-      <path d="m3 17 9 5 9-5" />
     </svg>
   );
 }
@@ -130,6 +147,22 @@ function MetricCard({
   );
 }
 
+function LayersIcon(props: React.ComponentProps<typeof Activity>) {
+  return (
+    <svg
+      {...props}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+    >
+      <path d="m12 2 9 5-9 5-9-5 9-5Z" />
+      <path d="m3 12 9 5 9-5" />
+      <path d="m3 17 9 5 9-5" />
+    </svg>
+  );
+}
+
 function PanelTitle({ title, action }: { title: string; action?: string }) {
   return (
     <div className="panel-title">
@@ -139,48 +172,65 @@ function PanelTitle({ title, action }: { title: string; action?: string }) {
   );
 }
 
-function Table({ headers, rows }: { headers: string[]; rows: ReactNode[][] }) {
-  return (
-    <div className="table-wrap">
-      <div className="table-row table-head">
-        {headers.map((header) => (
-          <span key={header}>{header}</span>
-        ))}
-      </div>
-      {rows.map((row, index) => (
-        <div className="table-row" key={index}>
-          {row.map((cell, cellIndex) => (
-            <span key={cellIndex}>{cell}</span>
-          ))}
-        </div>
-      ))}
-    </div>
-  );
-}
+// Column definitions — defined outside the component to avoid re-creation on render
+const marketWatchColumns: Column<MarketWatchRow>[] = [
+  { accessorKey: "symbol", header: "Symbol", size: "35%" },
+  { accessorKey: "ltp", header: "LTP", size: "25%", sortable: false },
+  {
+    accessorKey: "change",
+    header: "Change",
+    size: "25%",
+    sortable: false,
+    cell: (val, row) => (
+      <span className={row.changeDirection === "down" ? "negative" : "positive"}>{val}</span>
+    ),
+  },
+  {
+    accessorKey: "changeDirection",
+    header: "Chart",
+    size: "15%",
+    sortable: false,
+    cell: (_val, row) => <Sparkline down={row.changeDirection === "down"} />,
+  },
+];
 
-function Summary({
-  icon: Icon,
-  value,
-  label,
-  negative = false,
-}: {
-  icon: typeof Activity;
-  value: string;
-  label: string;
-  negative?: boolean;
-}) {
-  return (
-    <div className="summary-item">
-      <div className={`summary-icon ${negative ? "red" : ""}`}>
-        <Icon size={16} />
-      </div>
-      <div>
-        <strong className={negative ? "negative" : ""}>{value}</strong>
-        <span>{label}</span>
-      </div>
-    </div>
-  );
-}
+const activeStrategiesColumns: Column<StrategyRow>[] = [
+  { accessorKey: "name", header: "Strategy", size: "32%" },
+  {
+    accessorKey: "status",
+    header: "Status",
+    size: "14%",
+    sortable: false,
+    cell: () => <span className="status-pill">● Active</span>,
+  },
+  { accessorKey: "signalsToday", header: "Signals Today", size: "14%" },
+  {
+    accessorKey: "pnlToday",
+    header: "P&L Today",
+    size: "20%",
+    sortable: false,
+    cell: (val, row) => (
+      <span className="positive">{val} <small>{row.pnlNote}</small></span>
+    ),
+  },
+  { accessorKey: "winRate", header: "Win Rate", size: "14%" },
+];
+
+const recentSignalsColumns: Column<SignalRow>[] = [
+  { accessorKey: "time", header: "Time", size: "12%" },
+  { accessorKey: "symbol", header: "Symbol", size: "20%" },
+  {
+    accessorKey: "signal",
+    header: "Signal",
+    size: "14%",
+    sortable: false,
+    cell: (val) => (
+      <span className={`signal-pill ${(val as string).toLowerCase()}`}>{val}</span>
+    ),
+  },
+  { accessorKey: "strategy", header: "Strategy", size: "24%" },
+  { accessorKey: "price", header: "Price", size: "20%", sortable: false },
+];
 
 export default function HomePage() {
   const [now, setNow] = useState(() => new Date());
@@ -214,13 +264,6 @@ export default function HomePage() {
         : timeOfDay === "afternoon"
           ? "Good afternoon"
           : "Good evening";
-
-  const tickers = [
-    ["NIFTY 50", "25,482.30", "+0.82%", "up"],
-    ["BANKNIFTY", "57,214.65", "+1.11%", "up"],
-    ["SENSEX", "83,421.12", "+0.63%", "up"],
-    ["INDIA VIX", "11.24", "-2.18%", "down"],
-  ] as const;
 
   return (
     <div className="dashboard-content">
@@ -273,7 +316,7 @@ export default function HomePage() {
           change="17 / 25 trades"
           tone="blue"
           ringProgress={68.4}
-          ringColor="#4ddbb5"
+          ringColor="#FF7A1A"
         />
         <MetricCard
           icon={LayersIcon}
@@ -301,8 +344,8 @@ export default function HomePage() {
             <svg viewBox="0 0 620 160" preserveAspectRatio="none">
               <defs>
                 <linearGradient id="area" x1="0" x2="0" y1="0" y2="1">
-                  <stop offset="0" stopColor="#00d084" stopOpacity=".3" />
-                  <stop offset="1" stopColor="#00d084" stopOpacity="0" />
+                  <stop offset="0" stopColor="#16C784" stopOpacity=".3" />
+                  <stop offset="1" stopColor="#16C784" stopOpacity="0" />
                 </linearGradient>
               </defs>
               <path
@@ -344,69 +387,55 @@ export default function HomePage() {
 
         <section className="panel market-panel">
           <PanelTitle title="Market Watch" action="View All →" />
-          <Table
-            headers={["Symbol", "LTP", "Change", "Chart"]}
-            rows={tickers.map(([name, price, change, direction]) => [
-              name,
-              price,
-              <span className={direction === "down" ? "negative" : "positive"}>
-                {change}
-              </span>,
-              <Sparkline down={direction === "down"} />,
-            ])}
+          <DataTable
+            data={marketWatchData}
+            columns={marketWatchColumns}
+            enableSearch={false}
+            enablePagination={false}
+            enableSorting={false}
           />
         </section>
 
         <section className="panel strategies-panel">
           <PanelTitle title="Active Strategies" action="View All →" />
-          <Table
-            headers={[
-              "Strategy",
-              "Status",
-              "Signals (Today)",
-              "P&L (Today)",
-              "Win Rate",
-            ]}
-            rows={strategies.map(([name, signalsCount, pnl, note, rate]) => [
-              name,
-              <span className="status-pill">● Active</span>,
-              signalsCount,
-              <span className="positive">
-                {pnl} <small>{note}</small>
-              </span>,
-              rate,
-            ])}
+          <DataTable
+            data={activeStrategiesData}
+            columns={activeStrategiesColumns}
+            enableSearch={false}
+            enablePagination={false}
           />
         </section>
 
         <section className="panel signals-panel">
           <PanelTitle title="Recent Signals" action="View All →" />
-          <Table
-            headers={["Time", "Symbol", "Signal", "Strategy", "Price"]}
-            rows={signals.map(([time, symbol, signal, strategy, price]) => [
-              time,
-              symbol,
-              <span className={`signal-pill ${signal.toLowerCase()}`}>
-                {signal}
-              </span>,
-              strategy,
-              price,
-            ])}
+          <DataTable
+            data={recentSignalsData}
+            columns={recentSignalsColumns}
+            enableSearch={false}
+            enablePagination={false}
+            enableSorting={false}
           />
         </section>
 
         <section className="panel summary-panel">
           <PanelTitle title="Performance Summary" />
           <div className="summary-items">
-            <Summary icon={TrendingUp} value="+5.86%" label="Total Return" />
-            <Summary
-              icon={ArrowDownRight}
-              value="-2.14%"
-              label="Max Drawdown"
-              negative
-            />
-            <Summary icon={BarChart3} value="1.42" label="Sharpe Ratio" />
-            <Summary icon={ListFilter} value="128" label="Total Trades" />
+            <div className="summary-item">
+              <div className="summary-icon"><TrendingUp size={16} /></div>
+              <div><strong>+5.86%</strong><span>Total Return</span></div>
+            </div>
+            <div className="summary-item">
+              <div className="summary-icon red"><ArrowDownRight size={16} /></div>
+              <div><strong className="negative">-2.14%</strong><span>Max Drawdown</span></div>
+            </div>
+            <div className="summary-item">
+              <div className="summary-icon"><BarChart3 size={16} /></div>
+              <div><strong>1.42</strong><span>Sharpe Ratio</span></div>
+            </div>
+            <div className="summary-item">
+              <div className="summary-icon"><ListFilter size={16} /></div>
+              <div><strong>128</strong><span>Total Trades</span></div>
+            </div>
           </div>
         </section>
 
