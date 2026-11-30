@@ -14,6 +14,12 @@ from sqlalchemy import text
 
 from app.config.configuration import settings
 from app.config.database import engine, AsyncSessionLocal, get_session_factory
+from app.core.exceptions import (
+    TradeSenseException,
+    NotFoundException,
+    ValidationException,
+    MarketDataException,
+)
 from app.core.logging import get_logger, setup_logging
 
 # Routes
@@ -24,6 +30,8 @@ from app.features.market_data.breeze_client import BreezeClient
 from app.features.market_data.index_feed import IndexFeedService
 from app.tasks.historical_sync import sync_historical_data
 from app.features.routes.market_ws import router as market_ws_router
+from app.features.routes.options_analysis import router as options_router
+from app.features.routes.backtest_replay import router as backtest_router
 
 from app.features.market_data.live_candle_engine import (
     LiveCandleEngine,
@@ -415,6 +423,41 @@ app.add_middleware(
 
 
 # -------------------------------------------------
+# Domain Exception Handlers
+# -------------------------------------------------
+@app.exception_handler(NotFoundException)
+async def not_found_handler(request: Request, exc: NotFoundException):
+    return JSONResponse(
+        status_code=404,
+        content={"error": exc.message, "code": exc.code, "details": exc.details},
+    )
+
+
+@app.exception_handler(ValidationException)
+async def validation_handler(request: Request, exc: ValidationException):
+    return JSONResponse(
+        status_code=422,
+        content={"error": exc.message, "code": exc.code, "details": exc.details},
+    )
+
+
+@app.exception_handler(MarketDataException)
+async def market_data_handler(request: Request, exc: MarketDataException):
+    return JSONResponse(
+        status_code=503,
+        content={"error": exc.message, "code": exc.code, "details": exc.details},
+    )
+
+
+@app.exception_handler(TradeSenseException)
+async def tradesense_handler(request: Request, exc: TradeSenseException):
+    return JSONResponse(
+        status_code=400,
+        content={"error": exc.message, "code": exc.code, "details": exc.details},
+    )
+
+
+# -------------------------------------------------
 # Global Exception Handler
 # -------------------------------------------------
 @app.exception_handler(Exception)
@@ -482,3 +525,5 @@ app.include_router(candle_router, prefix="/api/v1")
 app.include_router(settings_router, prefix="/api/v1")
 app.include_router(strategy_router, prefix="/api/v1")
 app.include_router(market_ws_router, prefix="/api/v1")
+app.include_router(options_router, prefix="/api/v1")
+app.include_router(backtest_router, prefix="/api/v1")
