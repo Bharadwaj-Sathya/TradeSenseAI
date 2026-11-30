@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import {
   Activity,
   Bot,
+  Crosshair,
   Database,
   FileText,
   Folder,
@@ -26,6 +27,7 @@ const navSections = [
     items: [
       { label: "Strategies", icon: Network, href: "/strategies" },
       { label: "Live Market", icon: Activity, href: "/live-market" },
+      { label: "Options Scanner", icon: Crosshair, href: "/options" },
       { label: "Positions", icon: Shield, href: "/positions" },
       { label: "Orders", icon: Folder, href: "/orders" },
     ],

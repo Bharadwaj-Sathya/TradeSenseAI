@@ -4,6 +4,8 @@ import HomePage from './pages/HomePage'
 import StrategiesPage from './pages/StrategiesPage'
 import SettingsPage from './pages/SettingsPage'
 import LiveMarketPage from './pages/LiveMarketPage'
+import OptionsPage from './pages/OptionsPage'
+import BacktestReplayPage from './pages/BacktestReplayPage'
 
 export default function App() {
   return (
@@ -14,6 +16,8 @@ export default function App() {
         <Route path="/strategies" element={<StrategiesPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/live-market" element={<LiveMarketPage />} />
+        <Route path="/options" element={<OptionsPage />} />
+        <Route path="/backtesting" element={<BacktestReplayPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" />} />
     </Routes>
