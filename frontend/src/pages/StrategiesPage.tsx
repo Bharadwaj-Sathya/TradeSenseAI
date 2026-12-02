@@ -548,8 +548,8 @@ export default function StrategiesPage() {
   const summaryValues = [
     { value: `${activeCount} / ${totalCount}`, sub: `${activeCount} running` },
     { value: String(totalCount), sub: `${totalCount} configured` },
-    { value: "42", sub: "+27.3% vs yesterday" },
-    { value: "+12.4%", sub: "+₹18,320" },
+    { value: "—", sub: "Run a backtest to measure" },
+    { value: "—", sub: "Based on completed trades" },
   ];
 
   const filterCounts: Record<string, number> = {

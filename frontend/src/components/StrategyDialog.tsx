@@ -25,6 +25,8 @@ interface FormState {
   strategy_type: string;
   timeframe: string;
   enabled: boolean;
+  entryRules: { indicator: string; operator: string; value: string }[];
+  ruleLogic: "AND" | "OR";
 }
 
 export interface StrategyDialogProps {
@@ -38,7 +40,7 @@ function toCode(name: string) {
   return name.trim().toUpperCase().replace(/\s+/g, "_").replace(/[^A-Z0-9_]/g, "").slice(0, 50);
 }
 
-const EMPTY: FormState = { name: "", code: "", description: "", strategy_type: "Trend", timeframe: "1m", enabled: true };
+const EMPTY: FormState = { name: "", code: "", description: "", strategy_type: "Trend", timeframe: "3m", enabled: true, entryRules: [], ruleLogic: "AND" };
 
 // ─── field wrapper ────────────────────────────────────────────────────────────
 
@@ -73,7 +75,8 @@ export default function StrategyDialog({ strategy, open, onClose, onSaved }: Str
   useEffect(() => {
     if (!open) return;
     if (isEdit && strategy) {
-      setForm({ name: strategy.name, code: strategy.code, description: strategy.description ?? "", strategy_type: strategy.strategy_type, timeframe: strategy.timeframe, enabled: strategy.enabled });
+      const rules = strategy.parameters.entry_rules;
+      setForm({ name: strategy.name, code: strategy.code, description: strategy.description ?? "", strategy_type: strategy.strategy_type, timeframe: strategy.timeframe, enabled: strategy.enabled, entryRules: Array.isArray(rules) && rules.length ? rules.map((r: unknown) => { const rule = r as Record<string, unknown>; return { indicator: String(rule.indicator), operator: String(rule.operator), value: String(rule.value) }; }) : EMPTY.entryRules, ruleLogic: strategy.parameters.rule_logic === "OR" ? "OR" : "AND" });
       setCodeManual(true);
     } else {
       setForm(EMPTY);
@@ -114,9 +117,9 @@ export default function StrategyDialog({ strategy, open, onClose, onSaved }: Str
     try {
       let saved: StrategyResponse;
       if (isEdit && strategy) {
-        saved = await updateStrategy(strategy.id, { name: form.name.trim(), description: form.description.trim() || undefined, strategy_type: form.strategy_type, timeframe: form.timeframe, enabled: form.enabled });
+        saved = await updateStrategy(strategy.id, { name: form.name.trim(), description: form.description.trim() || undefined, strategy_type: form.strategy_type, timeframe: form.timeframe, enabled: form.enabled, parameters: { ...strategy.parameters, entry_rules: form.entryRules.map((r) => ({ ...r, value: Number(r.value) })), rule_logic: form.ruleLogic } });
       } else {
-        const payload: StrategyCreate = { name: form.name.trim(), code: form.code.trim(), description: form.description.trim() || undefined, strategy_type: form.strategy_type, timeframe: form.timeframe, enabled: form.enabled, parameters: {} };
+        const payload: StrategyCreate = { name: form.name.trim(), code: form.code.trim(), description: form.description.trim() || undefined, strategy_type: form.strategy_type, timeframe: form.timeframe, enabled: form.enabled, parameters: { entry_rules: form.entryRules.map((r) => ({ ...r, value: Number(r.value) })), rule_logic: form.ruleLogic } };
         saved = await createStrategy(payload);
       }
       onSaved(saved); onClose();
@@ -224,6 +227,27 @@ export default function StrategyDialog({ strategy, open, onClose, onSaved }: Str
                 rows={3}
                 maxLength={500}
               />
+            </Field>
+
+            <Field label="Extra entry filters" hint="Optional conditions added to the EMA trend/pullback setup">
+              <div style={{ display: "flex", gap: 8, marginBottom: 8, alignItems: "center" }}>
+                <span className="sdf-hint">Match</span>
+                <select className="sd-select" value={form.ruleLogic} onChange={(e) => setForm((p) => ({ ...p, ruleLogic: e.target.value as "AND" | "OR" }))}>
+                  <option value="AND">All (AND)</option><option value="OR">Any (OR)</option>
+                </select>
+              </div>
+              {form.entryRules.map((rule, index) => <div key={index} className="sd-row" style={{ marginBottom: 7 }}>
+                <select className="sd-select" value={rule.indicator} onChange={(e) => setForm((p) => ({ ...p, entryRules: p.entryRules.map((r, i) => i === index ? { ...r, indicator: e.target.value } : r) }))}>
+                  {["RSI (14)", "EMA 9", "EMA 21", "Close", "Momentum (5)"].map((x) => <option key={x}>{x}</option>)}
+                </select>
+                <select className="sd-select" value={rule.operator} onChange={(e) => setForm((p) => ({ ...p, entryRules: p.entryRules.map((r, i) => i === index ? { ...r, operator: e.target.value } : r) }))}>
+                  {["<", "<=", ">", ">=", "=="].map((x) => <option key={x}>{x}</option>)}
+                </select>
+                <input className="sd-input" type="number" value={rule.value} onChange={(e) => setForm((p) => ({ ...p, entryRules: p.entryRules.map((r, i) => i === index ? { ...r, value: e.target.value } : r) }))} />
+                {form.entryRules.length > 1 && <button type="button" className="sd-close-btn" aria-label="Remove rule" onClick={() => setForm((p) => ({ ...p, entryRules: p.entryRules.filter((_, i) => i !== index) }))}><X size={12} /></button>}
+              </div>)}
+              <button type="button" className="sd-btn sd-btn-cancel" onClick={() => setForm((p) => ({ ...p, entryRules: [...p.entryRules, { indicator: "RSI (14)", operator: "<", value: "30" }] }))}><Plus size={12} /> Add condition</button>
+              <p className="sdf-hint" style={{ marginTop: 6 }}>Base entry: EMA 9/21 trend alignment with price reclaiming EMA 9. Add filters only when you want fewer entries. Backtests report measured results; no win rate is guaranteed.</p>
             </Field>
 
             {/* Enable toggle */}

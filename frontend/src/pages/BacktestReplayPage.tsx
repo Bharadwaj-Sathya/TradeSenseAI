@@ -28,18 +28,27 @@ import {
 } from "lightweight-charts";
 import {
   AlertTriangle, BarChart2, ChevronLeft, ChevronRight,
-  Clock, Crosshair, Play, RefreshCw, TrendingDown, TrendingUp, Zap,
+  Clock, Crosshair, Play, Pause, RotateCcw, RefreshCw, TrendingDown, TrendingUp, Zap,
 } from "lucide-react";
 import {
   fetchAvailableDates, runReplay,
-  type ReplayCandle, type ReplayRequest, type ReplayResponse,
+  type BarDebugEntry, type ReplayCandle, type ReplayRequest, type ReplayResponse,
   type ReplaySignal, type ReplayTrade,
 } from "../api/backtestReplay";
+import { fetchStrategies, type StrategyResponse } from "../api/strategies";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const UNDERLYINGS = ["NIFTY", "BANKNIFTY", "SENSEX"] as const;
-const TIMEFRAMES  = ["1m", "3m", "5m", "15m"] as const;
+
+const DAY_TAG_COLORS: Record<string, string> = {
+  trend:   "#16C784",
+  range:   "#4E8CF5",
+  gap:     "#F5A623",
+  expiry:  "#a78bfa",
+  low_atr: "#EA3943",
+  normal:  "#9499A5",
+};
 
 const EXIT_COLORS: Record<string, string> = {
   TARGET:          "#16C784",
@@ -309,7 +318,7 @@ function LWChart({
     const markers = trades.flatMap((t) => {
       const isBull = t.signal_direction === "BULLISH";
       const pnlStr = `${t.pnl_points >= 0 ? "+" : ""}${t.pnl_points.toFixed(1)} pts`;
-      return [
+      const entryMarker = [
         {
           time:     toTime(t.entry_time),
           position: isBull ? "belowBar" as const : "aboveBar" as const,
@@ -318,15 +327,16 @@ function LWChart({
           text:     isBull ? "BUY" : "SELL",
           size:     1.5,
         },
-        {
+      ];
+      const exitMarker = t.exit_bar_index < candles.length ? [{
           time:     toTime(t.exit_time),
           position: isBull ? "aboveBar" as const : "belowBar" as const,
           color:    t.is_profit ? "#16C784" : "#EA3943",
           shape:    "circle" as const,
           text:     `${pnlStr} · ${EXIT_LABELS[t.exit_reason] ?? t.exit_reason}`,
           size:     1,
-        },
-      ];
+        }] : [];
+      return [...entryMarker, ...exitMarker];
     });
 
     // Sort ascending (required)
@@ -512,33 +522,77 @@ function EquityCurve({ trades }: { trades: ReplayTrade[] }) {
 interface ReplayConfig {
   underlying: (typeof UNDERLYINGS)[number];
   replayDate: string;
-  timeframe: (typeof TIMEFRAMES)[number];
   targetPoints: string;
   slPoints: string;
-  maxBars: number;
-  exitOnFlip: boolean;
-  minScore: number;
+  debug: boolean;
+  ignoreWindows: boolean;
+  strategyId: string;
 }
 
-function ConfigPanel({ onRun, loading, availableDates, datesLoading }: {
+function PlaybookCard({ selectedName }: { selectedName?: string }) {
+  const rows: [string, string][] = selectedName ? [
+    ["Signal", "3m EMA 9/21 trend with EMA 9 reclaim"],
+    ["Extra rules", "Applied as optional entry filters"],
+    ["Stop / target", "1 × ATR stop · 1.5R target"],
+    ["Exit", "Signal reversal or 15 bars"],
+  ] : [
+    ["Signal TF",    "3m  ·  Bias TF: 15m"],
+    ["Entry score",  "4 / 4 (all conditions)"],
+    ["SL / target",  "1.2 × ATR · 1.5R target"],
+    ["Max bars",     "15 × 3m · exit on signal flip"],
+    ["Windows",      "09:45–11:30  ·  13:45–14:45 IST"],
+    ["Daily stop",   "2 consecutive losses or −2R cumulative"],
+  ];
+  return (
+    <div style={{
+      background: "rgba(78,140,245,0.07)", border: "1px solid rgba(78,140,245,0.2)",
+      borderRadius: 8, padding: "10px 12px", fontSize: 11,
+    }}>
+      <div style={{ fontWeight: 700, fontSize: 11, color: "#4E8CF5", marginBottom: 8, letterSpacing: "0.03em" }}>
+        {selectedName ? `Strategy: ${selectedName}` : "Built-in: Trend-aligned VWAP Pullback + FVG Sweep"}
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 10px", color: "var(--c-text2)" }}>
+        {rows.map(([k, v]) => (
+          <>
+            <span key={k + "_k"} style={{ color: "var(--c-text3)", whiteSpace: "nowrap" }}>{k}</span>
+            <span key={k + "_v"}>{v}</span>
+          </>
+        ))}
+      </div>
+      {!selectedName && <div style={{ marginTop: 10, fontSize: 10, color: "var(--c-text3)", lineHeight: 1.5 }}>
+        Requires 15m trend bias, two confluence zones, a sweep/reversal, and RSI confirmation together.
+      </div>}
+    </div>
+  );
+}
+
+function ConfigPanel({ onRun, loading, availableDates, datesLoading, strategies }: {
   onRun: (cfg: ReplayConfig) => void;
   loading: boolean;
   availableDates: string[];
   datesLoading: boolean;
+  strategies: StrategyResponse[];
 }) {
   const [cfg, setCfg] = useState<ReplayConfig>({
-    underlying: "NIFTY", replayDate: "latest", timeframe: "5m",
-    targetPoints: "", slPoints: "", maxBars: 30, exitOnFlip: true, minScore: 3,
+    underlying: "NIFTY", replayDate: "latest",
+    targetPoints: "", slPoints: "",
+    debug: false, ignoreWindows: false,
+    strategyId: "auto",
   });
   const set = <K extends keyof ReplayConfig>(k: K, v: ReplayConfig[K]) =>
     setCfg((p) => ({ ...p, [k]: v }));
+  const effectiveStrategyId = cfg.strategyId === "auto"
+    ? (strategies.length ? String(strategies[0].id) : "builtin")
+    : cfg.strategyId;
+  const selectedStrategy = strategies.find((strategy) => String(strategy.id) === effectiveStrategyId);
 
   useEffect(() => { set("replayDate", "latest"); }, [cfg.underlying]);
 
   return (
-    <form className="bt-config-panel" onSubmit={(e) => { e.preventDefault(); onRun(cfg); }}>
+    <form className="bt-config-panel" onSubmit={(e) => { e.preventDefault(); onRun({ ...cfg, strategyId: effectiveStrategyId }); }}>
       <div className="bt-config-title"><Zap size={13} /> Replay Settings</div>
 
+      {/* Symbol */}
       <div className="bt-cf-field">
         <label>Symbol</label>
         <div className="bt-toggle-group">
@@ -550,6 +604,16 @@ function ConfigPanel({ onRun, loading, availableDates, datesLoading }: {
         </div>
       </div>
 
+      {/* Date */}
+      <div className="bt-cf-field">
+        <label>Strategy rules</label>
+        <select className="bt-cf-select" value={effectiveStrategyId} onChange={(e) => set("strategyId", e.target.value)}>
+          <option value="builtin">Built-in playbook</option>
+          {strategies.map((s) => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
+        </select>
+      </div>
+
+      {/* Date */}
       <div className="bt-cf-field">
         <label>
           Date
@@ -564,52 +628,41 @@ function ConfigPanel({ onRun, loading, availableDates, datesLoading }: {
         </select>
       </div>
 
-      <div className="bt-cf-field">
-        <label>Signal Timeframe</label>
-        <div className="bt-toggle-group">
-          {TIMEFRAMES.map((tf) => (
-            <button key={tf} type="button"
-              className={`bt-toggle ${cfg.timeframe === tf ? "active" : ""}`}
-              onClick={() => set("timeframe", tf)}>{tf}</button>
-          ))}
-        </div>
-      </div>
-
-      <div className="bt-cf-field">
-        <label>Min Signal Score (1–4)</label>
-        <div className="bt-toggle-group">
-          {[1, 2, 3, 4].map((n) => (
-            <button key={n} type="button"
-              className={`bt-toggle ${cfg.minScore === n ? "active" : ""}`}
-              onClick={() => set("minScore", n)}>{n}</button>
-          ))}
-        </div>
-      </div>
-
+      {/* Optional SL/TP overrides */}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         <div className="bt-cf-field">
-          <label>Target pts</label>
-          <input className="bt-cf-input" type="number" placeholder="None"
+          <label>Target pts <span style={{ color: "var(--c-text3)", fontWeight: 400 }}>(overrides 1.5R)</span></label>
+          <input className="bt-cf-input" type="number" placeholder="1.5R ATR"
             value={cfg.targetPoints} onChange={(e) => set("targetPoints", e.target.value)} />
         </div>
         <div className="bt-cf-field">
-          <label>SL pts</label>
-          <input className="bt-cf-input" type="number" placeholder="None"
+          <label>SL pts <span style={{ color: "var(--c-text3)", fontWeight: 400 }}>(overrides 1.2×ATR)</span></label>
+          <input className="bt-cf-input" type="number" placeholder="1.2×ATR"
             value={cfg.slPoints} onChange={(e) => set("slPoints", e.target.value)} />
         </div>
       </div>
 
-      <div className="bt-cf-field">
-        <label>Max bars held</label>
-        <input className="bt-cf-input" type="number" min={1} max={300}
-          value={cfg.maxBars} onChange={(e) => set("maxBars", Number(e.target.value))} />
-      </div>
+      {/* Fixed playbook card */}
+      <PlaybookCard selectedName={selectedStrategy?.name} />
 
-      <div className="bt-toggle-row">
-        <label className="bt-inline-label">
-          <input type="checkbox" checked={cfg.exitOnFlip}
-            onChange={(e) => set("exitOnFlip", e.target.checked)} />
-          Exit on signal flip
+      {/* Diagnostics toggles */}
+      <div style={{
+        borderTop: "1px solid var(--c-border)", paddingTop: 8, marginTop: 2,
+        display: "flex", flexDirection: "column", gap: 4,
+      }}>
+        <div style={{ fontSize: 10, color: "var(--c-text3)", fontWeight: 600, letterSpacing: "0.04em", marginBottom: 2 }}>
+          DIAGNOSTICS
+        </div>
+        <label className="bt-inline-label" style={{ fontSize: 11 }}>
+          <input type="checkbox" checked={cfg.debug}
+            onChange={(e) => set("debug", e.target.checked)} />
+          Debug mode — log C1–C4 per bar
+        </label>
+        <label className="bt-inline-label" style={{ fontSize: 11 }}>
+          <input type="checkbox" checked={cfg.ignoreWindows}
+            onChange={(e) => set("ignoreWindows", e.target.checked)} />
+          Ignore time windows
+          <span style={{ color: "var(--c-text3)", marginLeft: 4 }}>(09:45–11:30 / 13:45–14:45 gate)</span>
         </label>
       </div>
 
@@ -619,6 +672,160 @@ function ConfigPanel({ onRun, loading, availableDates, datesLoading }: {
           : <><Play size={13} /> Run Replay</>}
       </button>
     </form>
+  );
+}
+
+// ─── Debug panel ──────────────────────────────────────────────────────────────
+
+function DebugPanel({
+  debugLog,
+  outlierIndices,
+}: {
+  debugLog: BarDebugEntry[];
+  outlierIndices: number[];
+}) {
+  const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState<"all" | "window" | "scored">("window");
+
+  if (debugLog.length === 0 && outlierIndices.length === 0) return null;
+
+  const rows = debugLog.filter((e) => {
+    if (filter === "window") return e.in_window;
+    if (filter === "scored") return e.bull_score > 0 || e.bear_score > 0;
+    return true;
+  });
+
+  const C = ({ ok }: { ok: boolean }) => (
+    <span style={{ color: ok ? "#16C784" : "#EA3943", fontWeight: 700 }}>{ok ? "✓" : "✗"}</span>
+  );
+
+  return (
+    <div style={{
+      marginTop: 12,
+      border: "1px solid rgba(78,140,245,0.25)",
+      borderRadius: 8,
+      overflow: "hidden",
+      fontSize: 11,
+    }}>
+      {/* Header */}
+      <div
+        style={{
+          background: "rgba(78,140,245,0.08)",
+          padding: "7px 12px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          cursor: "pointer",
+        }}
+        onClick={() => setOpen((p) => !p)}
+      >
+        <span style={{ fontWeight: 700, color: "#4E8CF5" }}>
+          🔍 Debug Log — {debugLog.length} bars evaluated
+          {outlierIndices.length > 0 && (
+            <span style={{ marginLeft: 8, color: "#F5A623" }}>
+              ⚠ {outlierIndices.length} outlier tick{outlierIndices.length > 1 ? "s" : ""} excluded
+            </span>
+          )}
+        </span>
+        <span style={{ color: "var(--c-text3)" }}>{open ? "▲ collapse" : "▼ expand"}</span>
+      </div>
+
+      {open && (
+        <div style={{ padding: "8px 12px" }}>
+          {/* Filter */}
+          <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+            {(["all", "window", "scored"] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                className={`bt-toggle ${filter === f ? "active" : ""}`}
+                style={{ fontSize: 10, padding: "3px 8px" }}
+                onClick={() => setFilter(f)}
+              >
+                {f === "all" ? "All bars" : f === "window" ? "In window" : "Score > 0"}
+              </button>
+            ))}
+            <span style={{ marginLeft: "auto", color: "var(--c-text3)", fontSize: 10, alignSelf: "center" }}>
+              {rows.length} rows
+            </span>
+          </div>
+
+          {/* Table */}
+          <div style={{ overflowX: "auto", maxHeight: 320, overflowY: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 10 }}>
+              <thead>
+                <tr style={{ color: "var(--c-text3)", borderBottom: "1px solid var(--c-border)" }}>
+                  <th style={{ textAlign: "left", padding: "3px 6px", whiteSpace: "nowrap" }}>Time (IST)</th>
+                  <th style={{ padding: "3px 4px" }}>Win</th>
+                  <th style={{ padding: "3px 4px" }}>C1↑</th>
+                  <th style={{ padding: "3px 4px" }}>C1↓</th>
+                  <th style={{ textAlign: "left", padding: "3px 4px" }}>C2 zones</th>
+                  <th style={{ padding: "3px 4px" }}>C3↑</th>
+                  <th style={{ padding: "3px 4px" }}>C3↓</th>
+                  <th style={{ padding: "3px 4px" }}>C4↑</th>
+                  <th style={{ padding: "3px 4px" }}>C4↓</th>
+                  <th style={{ padding: "3px 4px" }}>B↑</th>
+                  <th style={{ padding: "3px 4px" }}>B↓</th>
+                  <th style={{ textAlign: "left", padding: "3px 4px", whiteSpace: "nowrap" }}>Signal / Skip</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((e) => (
+                  <tr
+                    key={e.bar_index}
+                    style={{
+                      borderBottom: "1px solid rgba(255,255,255,0.03)",
+                      background: e.direction !== "NO_TRADE"
+                        ? e.direction === "BULLISH" ? "rgba(22,199,132,0.07)" : "rgba(234,57,67,0.07)"
+                        : e.is_outlier ? "rgba(245,166,35,0.07)" : undefined,
+                    }}
+                  >
+                    <td style={{ padding: "3px 6px", fontFamily: "monospace", whiteSpace: "nowrap" }}>
+                      {e.ist_time}
+                      {e.is_outlier && <span style={{ color: "#F5A623", marginLeft: 4 }}>⚡</span>}
+                    </td>
+                    <td style={{ textAlign: "center" }}><C ok={e.in_window} /></td>
+                    <td style={{ textAlign: "center" }}><C ok={e.c1_bull} /></td>
+                    <td style={{ textAlign: "center" }}><C ok={e.c1_bear} /></td>
+                    <td style={{ padding: "3px 4px", color: "var(--c-text2)" }}>
+                      {e.c2_zones.join(",")||"—"}
+                    </td>
+                    <td style={{ textAlign: "center" }}><C ok={e.c3_bull} /></td>
+                    <td style={{ textAlign: "center" }}><C ok={e.c3_bear} /></td>
+                    <td style={{ textAlign: "center" }}><C ok={e.c4_bull} /></td>
+                    <td style={{ textAlign: "center" }}><C ok={e.c4_bear} /></td>
+                    <td style={{ textAlign: "center", fontWeight: 700, color: e.bull_score >= 4 ? "#16C784" : "var(--c-text2)" }}>
+                      {e.bull_score}
+                    </td>
+                    <td style={{ textAlign: "center", fontWeight: 700, color: e.bear_score >= 4 ? "#EA3943" : "var(--c-text2)" }}>
+                      {e.bear_score}
+                    </td>
+                    <td style={{ padding: "3px 4px", color: e.direction !== "NO_TRADE"
+                      ? e.direction === "BULLISH" ? "#16C784" : "#EA3943"
+                      : "var(--c-text3)" }}>
+                      {e.direction !== "NO_TRADE" ? e.direction : (e.skip_reason || "—")}
+                    </td>
+                  </tr>
+                ))}
+                {rows.length === 0 && (
+                  <tr>
+                    <td colSpan={12} style={{ padding: 12, textAlign: "center", color: "var(--c-text3)" }}>
+                      No bars match the current filter
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {outlierIndices.length > 0 && (
+            <div style={{ marginTop: 8, color: "#F5A623", fontSize: 10 }}>
+              ⚡ Outlier bar indices (excluded from ATR/VWAP): {outlierIndices.join(", ")}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -635,12 +842,27 @@ export default function BacktestReplayPage() {
   const [scrollToTrade, setScrollToTrade] = useState<ReplayTrade | null>(null);
   const [availDates,    setAvailDates]    = useState<string[]>([]);
   const [datesLoading,  setDatesLoading]  = useState(false);
+  const [currentBar, setCurrentBar] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [strategies, setStrategies] = useState<StrategyResponse[]>([]);
 
   const trades     = result?.trades  ?? [];
   const candles    = result?.candles ?? [];
   const signals    = result?.signals ?? [];
   const selTrade   = trades.find((t) => t.trade_id === selTradeId) ?? null;
   const tradeIndex = selTrade ? trades.indexOf(selTrade) : -1;
+  const visibleCandles = candles.slice(0, Math.min(currentBar + 1, candles.length));
+  const visibleTrades = trades.filter((t) => t.entry_bar_index <= currentBar);
+  const detectedSignals = signals.filter((signal) => signal.direction !== "NO_TRADE").length;
+
+  useEffect(() => {
+    if (!isPlaying) return;
+    const timer = window.setInterval(() => setCurrentBar((bar) => {
+      if (bar >= candles.length - 1) { setIsPlaying(false); return bar; }
+      return bar + 1;
+    }), 120);
+    return () => window.clearInterval(timer);
+  }, [isPlaying, candles.length]);
 
   useEffect(() => {
     setDatesLoading(true);
@@ -649,6 +871,8 @@ export default function BacktestReplayPage() {
       .catch(() => setAvailDates([]))
       .finally(() => setDatesLoading(false));
   }, [selUnderly]);
+
+  useEffect(() => { fetchStrategies().then(setStrategies).catch(() => setStrategies([])); }, []);
 
   async function handleRun(cfg: ReplayConfig) {
     setError(null);
@@ -659,17 +883,24 @@ export default function BacktestReplayPage() {
     setHoveredCandle(null);
     try {
       const req: ReplayRequest = {
-        underlying:          cfg.underlying,
-        replay_date:         cfg.replayDate,
-        timeframe:           cfg.timeframe,
-        target_points:       cfg.targetPoints ? Number(cfg.targetPoints) : null,
-        stoploss_points:     cfg.slPoints     ? Number(cfg.slPoints)     : null,
-        max_holding_bars:    cfg.maxBars,
-        exit_on_signal_flip: cfg.exitOnFlip,
-        min_signal_score:    cfg.minScore,
+        underlying:           cfg.underlying,
+        replay_date:          cfg.replayDate,
+        target_points:        cfg.targetPoints   ? Number(cfg.targetPoints)   : null,
+        stoploss_points:      cfg.slPoints       ? Number(cfg.slPoints)       : null,
+        debug:                cfg.debug,
+        ignore_time_windows:  cfg.ignoreWindows,
       };
+      const selected = strategies.find((strategy) => String(strategy.id) === cfg.strategyId);
+      if (selected) {
+        req.custom_strategy = true;
+        const entryRules = selected.parameters.entry_rules;
+        req.strategy_rules = Array.isArray(entryRules) ? entryRules as ReplayRequest["strategy_rules"] : [];
+        req.rule_logic = selected.parameters.rule_logic === "OR" ? "OR" : "AND";
+      }
       const data = await runReplay(req);
       setResult(data);
+      setCurrentBar(0);
+      setIsPlaying(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Replay failed");
     } finally {
@@ -720,6 +951,13 @@ export default function BacktestReplayPage() {
             <span className="bt-badge">{fmtDate(result.replay_date + "T00:00:00")}</span>
             <span className="bt-badge bt-badge-accent">{result.timeframe}</span>
             <span className="bt-badge">{result.total_candles} bars</span>
+            <span className="bt-badge" style={{
+              background: `${DAY_TAG_COLORS[result.day_tag] ?? "#9499A5"}22`,
+              color: DAY_TAG_COLORS[result.day_tag] ?? "#9499A5",
+              textTransform: "capitalize",
+            }}>
+              {result.is_low_atr_day ? "⚠ low ATR" : result.day_tag}
+            </span>
           </div>
         )}
       </div>
@@ -733,6 +971,7 @@ export default function BacktestReplayPage() {
             loading={loading}
             availableDates={availDates}
             datesLoading={datesLoading}
+            strategies={strategies}
           />
 
           {result && (
@@ -768,12 +1007,16 @@ export default function BacktestReplayPage() {
                 <Stat label="Total P&L"
                   value={`${result.total_pnl >= 0 ? "+" : ""}${fmt(result.total_pnl)} pts`}
                   positive={result.total_pnl >= 0} />
-                <Stat label="Best"  value={`+${fmt(result.max_win)} pts`}  positive={true} />
-                <Stat label="Worst" value={`${fmt(result.max_loss)} pts`}  positive={false} />
-                <Stat label="Bars"  value={String(result.total_candles)} />
+                <Stat label="Profit Factor"
+                  value={result.profit_factor > 0 ? fmt(result.profit_factor, 2) : "—"}
+                  positive={result.profit_factor >= 1.3} />
+                <Stat label="Avg Win"  value={result.avg_win  > 0 ? `+${fmt(result.avg_win)} pts`  : "—"} positive={true} />
+                <Stat label="Avg Loss" value={result.avg_loss < 0 ? `${fmt(result.avg_loss)} pts` : "—"} positive={false} />
+                <Stat label="Best"     value={`+${fmt(result.max_win)} pts`}  positive={true} />
+                <Stat label="Worst"    value={`${fmt(result.max_loss)} pts`}  positive={false} />
+                <Stat label="Max DD"   value={result.max_drawdown > 0 ? `-${fmt(result.max_drawdown)} pts` : "—"} positive={false} />
+                <Stat label="Bars"     value={String(result.total_candles)} />
               </div>
-
-              {/* Trade stepper */}
               {trades.length > 0 && (
                 <div className="bt-trade-stepper">
                   <button className="bt-pan-btn" title="Previous (←)"
@@ -829,6 +1072,8 @@ export default function BacktestReplayPage() {
                   ["RSI",      fmt(selTrade.rsi14, 1),        ""],
                   ["EMA 9",    fmt(selTrade.ema9),            ""],
                   ["EMA 21",   fmt(selTrade.ema21),           ""],
+                  ["ATR",      fmt(selTrade.atr_at_entry),    ""],
+                  ["VWAP",     fmt(selTrade.vwap_at_entry),   ""],
                 ].map(([label, val, sub]) => (
                   <div className="bt-tci" key={label}>
                     <span>{label}</span>
@@ -840,6 +1085,12 @@ export default function BacktestReplayPage() {
                   </div>
                 ))}
               </div>
+              {selTrade.conditions_met.length > 0 && (
+                <div style={{ marginTop: 8, fontSize: 9, color: "var(--c-text3)", lineHeight: 1.7 }}>
+                  <span style={{ color: "var(--c-text2)", fontWeight: 600 }}>Checklist: </span>
+                  {selTrade.conditions_met.join("  ·  ")}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -908,9 +1159,9 @@ export default function BacktestReplayPage() {
               {/* Chart */}
               <div className="bt-chart-wrap">
                 <LWChart
-                  candles={candles}
-                  signals={signals}
-                  trades={trades}
+                  candles={visibleCandles}
+                  signals={signals.slice(0, visibleCandles.length)}
+                  trades={visibleTrades}
                   selectedTradeId={selTradeId}
                   onCandleHover={handleCandleHover}
                   onTradeClick={selectTrade}
@@ -918,23 +1169,37 @@ export default function BacktestReplayPage() {
                 />
               </div>
 
+              <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 2px" }}>
+                <button className="bt-pan-btn" title="Restart from first candle" onClick={() => { setIsPlaying(false); setCurrentBar(0); }}><RotateCcw size={13} /></button>
+                <button className="bt-pan-btn" title={isPlaying ? "Pause playback" : "Play from current candle"} onClick={() => { if (currentBar >= candles.length - 1) setCurrentBar(0); setIsPlaying((p) => !p); }}>
+                  {isPlaying ? <Pause size={13} /> : <Play size={13} />}
+                </button>
+                <input aria-label="Replay position" type="range" min={0} max={Math.max(0, candles.length - 1)} value={Math.min(currentBar, Math.max(0, candles.length - 1))} onChange={(e) => { setIsPlaying(false); setCurrentBar(Number(e.target.value)); }} style={{ flex: 1, accentColor: "#4E8CF5" }} />
+                <span style={{ color: "var(--c-text3)", fontSize: 10, minWidth: 88, textAlign: "right" }}>{visibleCandles.length} / {candles.length} bars</span>
+              </div>
+              {visibleTrades.length > 0 && <div style={{ color: "var(--c-green)", fontSize: 11, paddingBottom: 6 }}>Trade available: {visibleTrades.length} signal{visibleTrades.length === 1 ? "" : "s"} reached · Current bar {visibleCandles.length ? fmtTime(visibleCandles[visibleCandles.length - 1].timestamp) : "—"}</div>}
+
               {/* Trade log */}
               <div className="bt-trade-log">
                 <div className="bt-trade-log-header">
                   <div className="bt-tl-title">
                     <Clock size={12} /> Trade Log
-                    <span className="bt-tl-count">{trades.length} trades</span>
+                    <span className="bt-tl-count">{visibleTrades.length} trades so far</span>
                   </div>
                   <span style={{ fontSize: 10, color: "var(--c-text3)" }}>
                     Click row to jump · ← → keys to step
                   </span>
                 </div>
 
-                {trades.length === 0 ? (
+                {visibleTrades.length === 0 ? (
                   <div className="bt-tl-empty">
                     <Crosshair size={18} />
-                    <p>No trades taken</p>
-                    <span>Lower the min signal score or increase max bars</span>
+                    <p>No trades reached yet</p>
+                    <span>{result.strategy_mode === "ema_trend_pullback"
+                      ? detectedSignals > 0
+                        ? `${detectedSignals} EMA setup${detectedSignals === 1 ? " was" : "s were"} detected, but saved filters or risk limits blocked entries. Try removing extra filters.`
+                        : "The EMA trend and pullback reclaim did not line up on this date. Try another date; the strategy waits for a 3m pullback reclaim."
+                      : "The built-in playbook requires all four checklist conditions in a valid time window. Try a saved EMA trend/pullback strategy for more entry opportunities."}</span>
                   </div>
                 ) : (
                   <div className="bt-tl-table-wrap">
@@ -946,7 +1211,7 @@ export default function BacktestReplayPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {trades.map((t, i) => (
+                        {visibleTrades.map((t, i) => (
                           <TradeRow
                             key={t.trade_id} trade={t} index={i}
                             selected={t.trade_id === selTradeId}
@@ -960,6 +1225,14 @@ export default function BacktestReplayPage() {
 
                 {trades.length > 1 && <EquityCurve trades={trades} />}
               </div>
+
+              {/* Debug panel — only shown when debug mode was on */}
+              {result.debug_log.length > 0 || result.outlier_bar_indices.length > 0 ? (
+                <DebugPanel
+                  debugLog={result.debug_log}
+                  outlierIndices={result.outlier_bar_indices}
+                />
+              ) : null}
             </>
           )}
         </div>
