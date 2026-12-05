@@ -33,6 +33,7 @@ from app.features.routes.market_ws import router as market_ws_router
 from app.features.routes.options_analysis import router as options_router
 from app.features.routes.backtest_replay import router as backtest_router
 from app.features.routes.live_market import router as live_market_router
+from app.features.routes.paper_journal import router as paper_journal_router
 
 from app.features.market_data.live_candle_engine import (
     LiveCandleEngine,
@@ -562,3 +563,4 @@ app.include_router(market_ws_router, prefix="/api/v1")
 app.include_router(options_router, prefix="/api/v1")
 app.include_router(backtest_router, prefix="/api/v1")
 app.include_router(live_market_router, prefix="/api/v1")
+app.include_router(paper_journal_router, prefix="/api/v1")

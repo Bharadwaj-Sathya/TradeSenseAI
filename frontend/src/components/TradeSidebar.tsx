@@ -2,8 +2,8 @@ import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
   Activity,
-  Bot,
   Crosshair,
+  ClipboardList,
   Database,
   FileText,
   Folder,
@@ -28,6 +28,7 @@ const navSections = [
       { label: "Strategies", icon: Network, href: "/strategies" },
       { label: "Live Market", icon: Activity, href: "/live-market" },
       { label: "Options Scanner", icon: Crosshair, href: "/options" },
+      { label: "Paper Journal", icon: ClipboardList, href: "/paper-journal" },
       { label: "Positions", icon: Shield, href: "/positions" },
       { label: "Orders", icon: Folder, href: "/orders" },
     ],
@@ -110,30 +111,13 @@ export default function TradeSidebar({ isOpen = false, onClose }: TradeSidebarPr
         ))}
       </nav>
 
-      <div className="ai-card">
+      <Link className="ai-card" to="/live-market" style={{ textDecoration: "none" }}>
         <div className="ai-icon">
-          <Bot size={20} />
+          <Activity size={20} />
         </div>
-        <strong>AI Engine</strong>
-        <b>
-          <i /> Live
-        </b>
-        <div className="ai-scan">
-          <span>Scanning</span>
-          <strong>1,250 instruments</strong>
-        </div>
-        <div className="ai-detections">
-          <div>
-            <strong>18</strong>
-            <span>signals</span>
-          </div>
-          <div>
-            <strong>4</strong>
-            <span>high confidence</span>
-          </div>
-        </div>
-        <p>"Discipline is the real edge."</p>
-      </div>
+        <strong>Market Data</strong>
+        <span style={{ color: "var(--c-text2)", fontSize: 10, marginTop: 5 }}>Open live Decision Desk →</span>
+      </Link>
     </aside>
   );
 }

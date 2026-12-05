@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   BarChart2,
   Edit2,
@@ -7,7 +7,6 @@ import {
   RefreshCw,
   TrendingUp,
   ToggleRight,
-  Zap,
 } from "lucide-react";
 import {
   fetchStrategies,
@@ -20,7 +19,7 @@ import DataTable, { type Column } from "../components/ui/table";
 
 // ─── Strategy table view-model ───────────────────────────────────────────────
 
-type StrategyStatus = "Active" | "Paused" | "Backtest";
+type StrategyStatus = "Active" | "Paused";
 
 interface StrategyRow {
   id: number;
@@ -31,13 +30,23 @@ interface StrategyRow {
   timeframe: string;
   enabled: boolean;
   parameters: Record<string, unknown>;
-  // placeholder fields for columns that show static/future data
-  signalsToday?: string;
-  winRate?: string;
-  pnlToday?: string;
+  signalsToday: string;
+  winRate: string;
+  pnlToday: string;
 }
 
-function toRow(s: StrategyResponse): StrategyRow {
+interface PaperStrategyStats {
+  name: string;
+  trades: number;
+  wins: number;
+  losses: number;
+  win_rate: number;
+  net_pnl: number;
+  average_pnl: number;
+}
+
+function toRow(s: StrategyResponse, stats: PaperStrategyStats[]): StrategyRow {
+  const performance = stats.find((row) => row.name === s.name);
   return {
     id: s.id,
     name: s.name,
@@ -47,9 +56,9 @@ function toRow(s: StrategyResponse): StrategyRow {
     timeframe: s.timeframe,
     enabled: s.enabled,
     parameters: s.parameters,
-    signalsToday: "—",
-    winRate: "—",
-    pnlToday: "—",
+    signalsToday: performance ? String(performance.trades) : "0",
+    winRate: performance ? `${performance.win_rate.toFixed(1)}%` : "—",
+    pnlToday: performance ? `₹${performance.net_pnl.toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : "—",
   };
 }
 
@@ -77,28 +86,21 @@ function strategyColumns(
     },
     { accessorKey: "strategy_type", header: "Type", size: "10%" },
     { accessorKey: "timeframe", header: "Timeframe", size: "8%" },
-    { accessorKey: "signalsToday", header: "Signals Today", size: "8%", sortable: false },
+    { accessorKey: "signalsToday", header: "Paper Trades", size: "8%", sortable: false },
     { accessorKey: "winRate", header: "Win Rate", size: "7%", sortable: false },
     {
       accessorKey: "pnlToday",
-      header: "P&L (Today)",
+      header: "Paper P&L",
       size: "10%",
       sortable: false,
-      cell: (_v, row) => (
-        <span className={row.enabled ? "positive" : "negative"}>—</span>
-      ),
+      cell: (_v, row) => <span className={row.pnlToday.startsWith("₹") && row.pnlToday.includes("-") ? "negative" : "positive"}>{row.pnlToday}</span>,
     },
     {
       accessorKey: "enabled",
-      header: "Performance",
+      header: "Execution Data",
       size: "10%",
       sortable: false,
-      cell: (_v, row) => (
-        <TableSparkline
-          points={perfPointsForStrategy(row.id, !row.enabled)}
-          down={!row.enabled}
-        />
-      ),
+      cell: () => <span style={{ color: "var(--c-text3)", fontSize: 9 }}>Not recorded</span>,
     },
     {
       accessorKey: "id",
@@ -130,7 +132,7 @@ function strategyColumns(
   ];
 }
 
-// ─── Static summary card config ───────────────────────────────────────────────
+// Static presentation only; values below come from the database and paper journal.
 
 const summaryCardConfig = [
   {
@@ -138,171 +140,35 @@ const summaryCardConfig = [
     icon: ToggleRight,
     iconBg: "#1E3A2C",
     iconColor: "#16C784",
-    chartType: "line" as const,
-    perfPoints: [5, 9, 7, 14, 10, 18, 14, 22, 19, 27],
-    lineColor: "#16C784",
   },
   {
     label: "Total Strategies",
     icon: BarChart2,
     iconBg: "#123d70",
     iconColor: "#55a6ff",
-    chartType: "line" as const,
-    perfPoints: [4, 7, 5, 9, 7, 11, 8, 13, 10, 14],
-    lineColor: "#55a6ff",
   },
   {
-    label: "Signals Today",
-    icon: Zap,
+    label: "Strategies in Journal",
+    icon: ToggleRight,
     iconBg: "#2b1f5c",
     iconColor: "#a78bfa",
-    chartType: "bar" as const,
-    perfPoints: [6, 10, 7, 14, 9, 16, 11, 19, 13, 22],
-    lineColor: "#a78bfa",
   },
   {
-    label: "Portfolio Contribution",
+    label: "Paper Journal P&L",
     icon: TrendingUp,
     iconBg: "#053d55",
     iconColor: "#16d0c2",
-    chartType: "line" as const,
-    perfPoints: [6, 10, 8, 14, 11, 17, 14, 21, 18, 26],
-    lineColor: "#16C784",
   },
 ];
 
 const detailTabs = ["Overview", "Parameters", "Entry & Exit", "Performance", "Backtest"];
-const filterTabs = ["All", "Active", "Paused", "Backtest"];
-
-// ─── Smooth path builder ─────────────────────────────────────────────────────
-
-function buildPath(pts: number[], width: number, height: number, padY = 4) {
-  const max = Math.max(...pts);
-  const min = Math.min(...pts);
-  const range = max - min || 1;
-  const mapped = pts.map((v, i) => ({
-    x: (i / (pts.length - 1)) * width,
-    y: height - ((v - min) / range) * (height - padY * 2) - padY,
-  }));
-  let line = `M${mapped[0].x.toFixed(1)},${mapped[0].y.toFixed(1)}`;
-  for (let i = 1; i < mapped.length; i++) {
-    const p0 = mapped[Math.max(i - 2, 0)];
-    const p1 = mapped[i - 1];
-    const p2 = mapped[i];
-    const p3 = mapped[Math.min(i + 1, mapped.length - 1)];
-    const cp1x = p1.x + (p2.x - p0.x) / 6;
-    const cp1y = p1.y + (p2.y - p0.y) / 6;
-    const cp2x = p2.x - (p3.x - p1.x) / 6;
-    const cp2y = p2.y - (p3.y - p1.y) / 6;
-    line += ` C${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
-  }
-  const last = mapped[mapped.length - 1];
-  const area = `${line} L${last.x.toFixed(1)},${height} L${mapped[0].x.toFixed(1)},${height} Z`;
-  return { line, area };
-}
-
-// ─── LineSparkline ────────────────────────────────────────────────────────────
-
-function LineSparkline({ points, color = "#16C784", width = 80, height = 32 }: {
-  points: number[]; color?: string; width?: number; height?: number;
-}) {
-  const uid = useId().replace(/:/g, "");
-  const gradId = `lg-${uid}`;
-  const { line, area } = buildPath(points, width, height);
-  return (
-    <svg viewBox={`0 0 ${width} ${height}`} width={width} height={height}
-      preserveAspectRatio="none" aria-hidden="true" style={{ display: "block", flexShrink: 0 }}>
-      <defs>
-        <linearGradient id={gradId} x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0%" stopColor={color} stopOpacity="0.35" />
-          <stop offset="100%" stopColor={color} stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <path d={area} fill={`url(#${gradId})`} />
-      <path d={line} fill="none" stroke={color} strokeWidth="1.8"
-        strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-// ─── BarSparkline ─────────────────────────────────────────────────────────────
-
-function BarSparkline({ points, color = "#a78bfa", width = 80, height = 32 }: {
-  points: number[]; color?: string; width?: number; height?: number;
-}) {
-  const n = points.length;
-  const max = Math.max(...points);
-  const min = Math.min(...points);
-  const range = max - min || 1;
-  const gap = 2;
-  const barW = (width - gap * (n - 1)) / n;
-  return (
-    <svg viewBox={`0 0 ${width} ${height}`} width={width} height={height}
-      preserveAspectRatio="none" aria-hidden="true" style={{ display: "block", flexShrink: 0 }}>
-      {points.map((v, i) => {
-        const barH = Math.max(2, ((v - min) / range) * (height - 4));
-        return (
-          <rect key={i} x={i * (barW + gap)} y={height - barH}
-            width={barW} height={barH} fill={color}
-            opacity={0.55 + 0.45 * (i / (n - 1))} rx={1.5} />
-        );
-      })}
-    </svg>
-  );
-}
-
-// ─── TableSparkline ───────────────────────────────────────────────────────────
-
-function TableSparkline({ points, down = false }: { points: number[]; down?: boolean }) {
-  const color = down ? "#EA3943" : "#16C784";
-  return <LineSparkline points={points} color={color} width={72} height={26} />;
-}
-
-// ─── Detail equity chart ──────────────────────────────────────────────────────
-
-const equityPts = [42, 40, 43, 38, 36, 33, 31, 28, 26, 22, 24, 19, 21, 16, 18];
-
-function DetailEquityChart() {
-  const uid = useId().replace(/:/g, "");
-  const gradId = `deq-${uid}`;
-  const W = 280; const H = 90;
-  const { line, area } = buildPath(equityPts, W, H, 4);
-  return (
-    <div className="sdp-equity-chart">
-      <div className="sdp-equity-labels">
-        <span style={{ color: "#16C784", fontSize: 8 }}>+20%</span>
-        <span style={{ color: "#3E4A5E", fontSize: 8 }}>0%</span>
-        <span style={{ color: "#EA3943", fontSize: 8 }}>-30%</span>
-      </div>
-      <div className="sdp-equity-area">
-        <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H}
-          preserveAspectRatio="none" style={{ display: "block" }}>
-          <defs>
-            <linearGradient id={gradId} x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0%" stopColor="#16C784" stopOpacity="0.4" />
-              <stop offset="100%" stopColor="#16C784" stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          <path d={area} fill={`url(#${gradId})`} />
-          <path d={line} fill="none" stroke="#16C784" strokeWidth="2"
-            strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-        <div className="sdp-equity-axis">
-          {["Aug 20", "Aug 27", "Sep 3", "Sep 10", "Sep 17"].map((l) => (
-            <span key={l}>{l}</span>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
+const filterTabs = ["All", "Active", "Paused"];
 
 // ─── SummaryCard ──────────────────────────────────────────────────────────────
 
-function SummaryCard({ label, value, sub, icon: Icon, iconBg, iconColor, chartType, perfPoints, lineColor }: {
+function SummaryCard({ label, value, sub, icon: Icon, iconBg, iconColor }: {
   label: string; value: string; sub: string;
   icon: typeof TrendingUp; iconBg: string; iconColor: string;
-  chartType: "line" | "bar"; perfPoints: number[]; lineColor: string;
 }) {
   return (
     <article className="metric-card strat-summary-card">
@@ -314,11 +180,6 @@ function SummaryCard({ label, value, sub, icon: Icon, iconBg, iconColor, chartTy
         <strong>{value}</strong>
         <div className="metric-change" style={{ color: iconColor }}>{sub}</div>
       </div>
-      <div className="strat-card-chart">
-        {chartType === "bar"
-          ? <BarSparkline points={perfPoints} color={lineColor} width={80} height={32} />
-          : <LineSparkline points={perfPoints} color={lineColor} width={80} height={32} />}
-      </div>
     </article>
   );
 }
@@ -329,7 +190,6 @@ function StatusPill({ status }: { status: StrategyStatus }) {
   const map: Record<StrategyStatus, { cls: string; label: string }> = {
     Active:   { cls: "status-pill status-active",   label: "● Active" },
     Paused:   { cls: "status-pill status-paused",   label: "⏸ Paused" },
-    Backtest: { cls: "status-pill status-backtest", label: "◎ Backtest" },
   };
   const { cls, label } = map[status];
   return <span className={cls}>{label}</span>;
@@ -340,9 +200,11 @@ function StatusPill({ status }: { status: StrategyStatus }) {
 function DetailPanel({
   strategy,
   onEdit,
+  paperStats,
 }: {
   strategy: StrategyResponse;
   onEdit: (s: StrategyResponse) => void;
+  paperStats?: PaperStrategyStats;
 }) {
   const [activeTab, setActiveTab] = useState("Overview");
   const status: StrategyStatus = strategy.enabled ? "Active" : "Paused";
@@ -433,21 +295,20 @@ function DetailPanel({
           )}
 
           <div className="sdp-section">
-            <h4>Performance (Last 30 Days)</h4>
-            <div className="sdp-perf-stats">
+            <h4>Paper performance</h4>
+            {paperStats ? <div className="sdp-perf-stats">
               {[
-                ["Win Rate", "—", false],
-                ["Total Trades", "—", false],
-                ["Total P&L", "—", false],
-                ["Sharpe Ratio", "—", false],
-              ].map(([label, val, green]) => (
-                <div className="sdp-perf-stat" key={label as string}>
+                ["Win Rate", `${paperStats.win_rate.toFixed(1)}%`],
+                ["Closed Trades", String(paperStats.trades)],
+                ["Net P&L", `₹${paperStats.net_pnl.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`],
+                ["Average P&L", `₹${paperStats.average_pnl.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`],
+              ].map(([label, val]) => (
+                <div className="sdp-perf-stat" key={label}>
                   <span>{label}</span>
-                  <strong className={green ? "positive" : ""}>{val}</strong>
+                  <strong>{val}</strong>
                 </div>
               ))}
-            </div>
-            <DetailEquityChart />
+            </div> : <p style={{ color: "var(--c-text3)", fontSize: 11 }}>No closed paper trades use this exact strategy name yet. Log it in the Paper Journal to build performance history.</p>}
           </div>
         </div>
       )}
@@ -461,22 +322,13 @@ function DetailPanel({
   );
 }
 
-// ─── Helper: derive display perfPoints from strategy id (deterministic) ───────
-
-function perfPointsForStrategy(id: number, down = false): number[] {
-  const seed = id * 17;
-  const pts = Array.from({ length: 10 }, (_, i) =>
-    Math.abs((seed + i * 13 + i * i * 3) % 30) + (down ? 30 - i * 2.5 : 5 + i * 2.8)
-  );
-  return pts;
-}
-
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
 export default function StrategiesPage() {
   const [strategies, setStrategies] = useState<StrategyResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [paperStats, setPaperStats] = useState<PaperStrategyStats[]>([]);
 
   const [activeFilter, setActiveFilter] = useState("All");
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -503,6 +355,13 @@ export default function StrategiesPage() {
   };
 
   useEffect(() => { loadStrategies(); }, []);
+
+  useEffect(() => {
+    fetch("http://localhost:8000/api/v1/paper-journal/summary")
+      .then((response) => response.ok ? response.json() : Promise.reject(new Error(`Journal summary failed (${response.status})`)))
+      .then((data: { by_strategy?: PaperStrategyStats[] }) => setPaperStats(data.by_strategy ?? []))
+      .catch((error: unknown) => console.error("Could not load paper journal performance:", error));
+  }, []);
 
   // When a strategy is saved (created or updated), refresh list
   const handleSaved = (saved: StrategyResponse) => {
@@ -538,7 +397,7 @@ export default function StrategiesPage() {
     return activeFilter === "All" || st === activeFilter;
   });
 
-  const filteredRows = filtered.map(toRow);
+  const filteredRows = filtered.map((strategy) => toRow(strategy, paperStats));
 
   const selectedStrategy = strategies.find((s) => s.id === selectedId) ?? null;
   // Summary values derived from real data
@@ -548,15 +407,14 @@ export default function StrategiesPage() {
   const summaryValues = [
     { value: `${activeCount} / ${totalCount}`, sub: `${activeCount} running` },
     { value: String(totalCount), sub: `${totalCount} configured` },
-    { value: "—", sub: "Run a backtest to measure" },
-    { value: "—", sub: "Based on completed trades" },
+    { value: String(paperStats.filter((row) => row.trades > 0).length), sub: "Strategies with closed paper trades" },
+    { value: `₹${paperStats.reduce((sum, row) => sum + row.net_pnl, 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`, sub: "Closed paper trades · after fees" },
   ];
 
   const filterCounts: Record<string, number> = {
     All: strategies.length,
     Active: strategies.filter((s) => s.enabled).length,
     Paused: strategies.filter((s) => !s.enabled).length,
-    Backtest: 0,
   };
 
   return (
@@ -645,7 +503,7 @@ export default function StrategiesPage() {
 
         {/* Detail panel */}
         {selectedStrategy && (
-          <DetailPanel strategy={selectedStrategy} onEdit={openEdit} />
+          <DetailPanel strategy={selectedStrategy} onEdit={openEdit} paperStats={paperStats.find((row) => row.name === selectedStrategy.name)} />
         )}
         {!selectedStrategy && !loading && (
           <div className="strategy-detail-panel sdp-empty-state">

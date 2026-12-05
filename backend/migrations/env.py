@@ -13,6 +13,7 @@ from app.features.models.candle import Candle
 from app.features.models.strategy import Strategy
 from app.features.models.theta_point import ThetaPoint
 from app.features.models.decision_desk import DecisionDeskSnapshot
+from app.features.models.paper_trade import PaperTrade
 
 # ---------------------------------------------------------
 # Alembic Config

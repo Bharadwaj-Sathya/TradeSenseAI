@@ -6,6 +6,7 @@ import SettingsPage from './pages/SettingsPage'
 import LiveMarketPage from './pages/LiveMarketPage'
 import OptionsPage from './pages/OptionsPage'
 import BacktestReplayPage from './pages/BacktestReplayPage'
+import PaperJournalPage from './pages/PaperJournalPage'
 
 export default function App() {
   return (
@@ -18,6 +19,7 @@ export default function App() {
         <Route path="/live-market" element={<LiveMarketPage />} />
         <Route path="/options" element={<OptionsPage />} />
         <Route path="/backtesting" element={<BacktestReplayPage />} />
+        <Route path="/paper-journal" element={<PaperJournalPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" />} />
     </Routes>

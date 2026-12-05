@@ -75,6 +75,11 @@ export default function TradeHeader({
   };
 
   const marketStatus = getMarketStatus();
+  const hasFreshFeed = Object.values(indices).some((index) => {
+    if (index.status !== "LIVE" || !index.timestamp) return false;
+    const ageMs = Date.now() - new Date(index.timestamp).getTime();
+    return ageMs >= -5000 && ageMs <= 90_000;
+  });
 
   /*
    * Clock
@@ -130,7 +135,7 @@ export default function TradeHeader({
 
     const interval = window.setInterval(() => {
       fetchIndices();
-    }, 1000);
+    }, 5000);
 
     return () => {
       cancelled = true;
@@ -237,13 +242,13 @@ export default function TradeHeader({
       {/* Market status */}
       <div
         className={`ml-3 flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] font-semibold ${
-          marketStatus === "OPEN" ? "text-[#16C784]" : marketStatus === "PRE_OPEN" ? "text-[#F59E0B]" : "text-[#EA3943]"
+          marketStatus === "OPEN" && hasFreshFeed ? "text-[#16C784]" : marketStatus === "PRE_OPEN" ? "text-[#F59E0B]" : marketStatus === "OPEN" ? "text-[#F59E0B]" : "text-[#EA3943]"
         }`}
       >
         <i className={`block h-1.5 w-1.5 rounded-full ${
-          marketStatus === "OPEN" ? "bg-[#16C784]" : marketStatus === "PRE_OPEN" ? "bg-[#F59E0B]" : "bg-[#EA3943]"
+          marketStatus === "OPEN" && hasFreshFeed ? "bg-[#16C784]" : marketStatus === "PRE_OPEN" ? "bg-[#F59E0B]" : marketStatus === "OPEN" ? "bg-[#F59E0B]" : "bg-[#EA3943]"
         }`} />
-        {marketStatus === "OPEN" ? "Live" : marketStatus === "PRE_OPEN" ? "Pre-Open" : "Closed"}
+        {marketStatus === "OPEN" ? (hasFreshFeed ? "Feed Live" : "Feed Stale") : marketStatus === "PRE_OPEN" ? "Pre-Open" : "Closed"}
       </div>
 
       {/* Theme toggle */}
