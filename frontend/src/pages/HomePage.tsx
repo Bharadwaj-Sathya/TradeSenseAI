@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "r
 import { Activity, BriefcaseBusiness, Clock3, RefreshCw, ShieldCheck, TrendingUp, Wifi, WifiOff } from "lucide-react";
 import { Link } from "react-router-dom";
 import { fetchStrategies, type StrategyResponse } from "../api/strategies";
+import morningBackground from "../assets/morning-bg.png";
+import afternoonBackground from "../assets/afternoon-bg.png";
+import eveningBackground from "../assets/evening-bg.png";
 
 const API = "http://localhost:8000/api/v1";
 const WS = "ws://localhost:8000/api/v1/ws/market";
@@ -158,7 +161,9 @@ export default function HomePage() {
   const recentReadings = useMemo(() => [...sortedSnapshots].reverse().slice(0, 6), [sortedSnapshots]);
   const activeStrategies = strategies.filter((strategy) => strategy.enabled).length;
   const currentHour = Number(new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", hour12: false }).format(now));
-  const greeting = currentHour >= 5 && currentHour < 12 ? "Good morning" : currentHour < 17 ? "Good afternoon" : "Good evening";
+  const timeOfDay = currentHour >= 5 && currentHour < 12 ? "morning" : currentHour < 17 ? "afternoon" : "evening";
+  const greeting = timeOfDay === "morning" ? "Good morning" : timeOfDay === "afternoon" ? "Good afternoon" : "Good evening";
+  const welcomeBackground = timeOfDay === "morning" ? morningBackground : timeOfDay === "afternoon" ? afternoonBackground : eveningBackground;
   const marketRows = [
     { name: "NIFTY 50", snapshot: latest.NIFTY },
     { name: "SENSEX", snapshot: latest.SENSEX },
@@ -166,8 +171,8 @@ export default function HomePage() {
   const allFresh = isFresh(latest.NIFTY) || isFresh(latest.SENSEX);
 
   return <main style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14, color: "var(--c-text)", minHeight: "100%" }}>
-    <section style={{ ...panel, padding: "20px 22px", background: "linear-gradient(115deg, var(--c-blue-bg), var(--c-panel) 70%)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 18, flexWrap: "wrap" }}>
-      <div><div style={eyebrow}>TRADESENSE AI · LIVE WORKSPACE</div><h1 style={{ margin: "7px 0 4px", color: "var(--c-heading)", font: "700 26px 'Space Grotesk', sans-serif" }}>{greeting}</h1><p style={{ margin: 0, color: "var(--c-text2)", fontSize: 12 }}>Dashboard figures come from the live market feed and saved paper journal.</p></div>
+    <section style={{ ...panel, padding: "20px 22px", minHeight: 96, backgroundImage: `linear-gradient(90deg, rgba(8, 17, 33, .86) 0%, rgba(8, 17, 33, .65) 52%, rgba(8, 17, 33, .25) 100%), url(${welcomeBackground})`, backgroundSize: "cover", backgroundPosition: "center", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 18, flexWrap: "wrap" }}>
+      <div><div style={{ ...eyebrow, color: "rgba(255,255,255,.78)" }}>TRADESENSE AI · LIVE WORKSPACE</div><h1 style={{ margin: "7px 0 4px", color: "#FFFFFF", textShadow: "0 2px 8px rgba(0,0,0,.4)", font: "700 26px 'Space Grotesk', sans-serif" }}>{greeting}</h1><p style={{ margin: 0, color: "rgba(255,255,255,.9)", textShadow: "0 1px 5px rgba(0,0,0,.35)", fontSize: 12 }}>Dashboard figures come from the live market feed and saved paper journal.</p></div>
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         <span style={{ ...statusBadge, color: connected ? "var(--c-green)" : "var(--c-text2)" }}>{connected ? <Wifi size={13} /> : <WifiOff size={13} />}{connected ? "Market stream connected" : "Market stream disconnected"}</span>
         <span style={statusBadge}><Clock3 size={13} />{timeLabel(now.toISOString())} IST</span>
@@ -239,11 +244,11 @@ const eyebrow: CSSProperties = { color: "var(--c-text3)", fontSize: 9, fontWeigh
 const title: CSSProperties = { color: "var(--c-heading)", font: "600 15px 'Space Grotesk', sans-serif", margin: "4px 0 0" };
 const muted: CSSProperties = { color: "var(--c-text3)", fontSize: 9, marginTop: 4 };
 const sectionHeading: CSSProperties = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 };
-const statusBadge: CSSProperties = { display: "inline-flex", alignItems: "center", gap: 6, padding: "7px 9px", border: "1px solid var(--c-border)", borderRadius: 7, color: "var(--c-text2)", background: "var(--c-panel)", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap" };
+const statusBadge: CSSProperties = { display: "inline-flex", alignItems: "center", gap: 6, padding: "7px 9px", border: "1px solid rgba(255,255,255,.32)", borderRadius: 7, color: "#FFFFFF", background: "rgba(8,17,33,.52)", backdropFilter: "blur(8px)", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap" };
 const textLink: CSSProperties = { color: "var(--c-accent-text)", fontSize: 10, textDecoration: "none", fontWeight: 700, whiteSpace: "nowrap" };
 const marketRow: CSSProperties = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, borderBottom: "1px solid var(--c-border)", padding: "9px 2px" };
 const readingRow: CSSProperties = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "9px 10px", border: "1px solid var(--c-border)", borderRadius: 8, background: "var(--c-raised)" };
 const strategyRow: CSSProperties = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "9px 2px", borderBottom: "1px solid var(--c-border)" };
 const decisionBadge: CSSProperties = { fontSize: 9, fontWeight: 800, padding: "5px 7px", borderRadius: 6, background: "var(--c-hover)", whiteSpace: "nowrap" };
-const iconButton: CSSProperties = { display: "grid", placeItems: "center", padding: 8, border: "1px solid var(--c-border)", borderRadius: 7, background: "var(--c-panel)", color: "var(--c-text2)", cursor: "pointer" };
+const iconButton: CSSProperties = { display: "grid", placeItems: "center", padding: 8, border: "1px solid rgba(255,255,255,.32)", borderRadius: 7, background: "rgba(8,17,33,.52)", color: "#FFFFFF", backdropFilter: "blur(8px)", cursor: "pointer" };
 const errorBanner: CSSProperties = { display: "flex", alignItems: "center", gap: 8, padding: "10px 12px", borderRadius: 8, background: "var(--c-gold-bg)", color: "var(--c-gold)", fontSize: 10 };
