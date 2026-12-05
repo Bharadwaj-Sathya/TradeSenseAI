@@ -1,0 +1,31 @@
+{
+  "market_timezone": "Asia/Kolkata",
+  "market_open": "09:15",
+  "market_close": "15:30",
+  "opening_range_minutes": 15,
+  "structure_timeframe_minutes": 5,
+  "false_breakout_candles": 3,
+  "theta_burn_high_risk_percent": 25.0,
+  "max_spread_percent": 5.0,
+  "minimum_option_volume": 1000,
+  "vix_falling_points": 0.3,
+  "stale_data_seconds": 90,
+  "risk_free_rate": 0.06,
+  "snapshot_interval_seconds": 60,
+  "indices": {
+    "NIFTY": {
+      "exchange": "NFO",
+      "cash_exchange": "NSE",
+      "instrument_aliases": ["NIFTY"],
+      "display_name": "NIFTY 50",
+      "vix_symbol": "INDVIX"
+    },
+    "SENSEX": {
+      "exchange": "BFO",
+      "cash_exchange": "BSE",
+      "instrument_aliases": ["BSESEN", "SENSEX"],
+      "display_name": "SENSEX",
+      "vix_symbol": "INDVIX"
+    }
+  }
+}

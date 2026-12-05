@@ -170,6 +170,40 @@ class BreezeClient:
                 details=str(exc),
             ) from exc
 
+    def get_option_chain_quotes(
+        self,
+        *,
+        stock_code: str,
+        exchange_code: str,
+        expiry_date: str,
+        right: str,
+        strike_price: str = "",
+    ) -> dict[str, Any]:
+        """Fetch a Breeze option chain through the authenticated client."""
+        self._ensure_connected()
+        try:
+            response = self._retry_request(
+                lambda: self._client.get_option_chain_quotes(
+                    stock_code=stock_code,
+                    exchange_code=exchange_code,
+                    product_type="options",
+                    expiry_date=expiry_date,
+                    right=right,
+                    strike_price=strike_price,
+                ),
+                f"option_chain:{stock_code}:{expiry_date}:{right}",
+            )
+            self._check_response(response)
+            return response
+        except MarketDataException:
+            raise
+        except Exception as exc:
+            logger.exception("Failed to fetch option chain for %s", stock_code)
+            raise MarketDataException(
+                message=f"Failed to fetch option chain for {stock_code}",
+                details=str(exc),
+            ) from exc
+
     # ------------------------------------------------------------------
     # Historical data
     # ------------------------------------------------------------------

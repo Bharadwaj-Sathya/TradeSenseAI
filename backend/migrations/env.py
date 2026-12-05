@@ -11,6 +11,8 @@ from app.utils.Base import Base
 # Import models so Alembic can discover them.
 from app.features.models.candle import Candle
 from app.features.models.strategy import Strategy
+from app.features.models.theta_point import ThetaPoint
+from app.features.models.decision_desk import DecisionDeskSnapshot
 
 # ---------------------------------------------------------
 # Alembic Config

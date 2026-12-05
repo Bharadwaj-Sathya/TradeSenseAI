@@ -32,6 +32,7 @@ from app.tasks.historical_sync import sync_historical_data
 from app.features.routes.market_ws import router as market_ws_router
 from app.features.routes.options_analysis import router as options_router
 from app.features.routes.backtest_replay import router as backtest_router
+from app.features.routes.live_market import router as live_market_router
 
 from app.features.market_data.live_candle_engine import (
     LiveCandleEngine,
@@ -39,6 +40,7 @@ from app.features.market_data.live_candle_engine import (
 from app.features.market_data.signal_engine import (
     SignalEngine,
 )
+from app.features.market_data.decision_desk import DecisionDeskService
 from app.websocket.market_manager import (
     market_ws_manager,
 )
@@ -261,6 +263,26 @@ async def lifespan(app: FastAPI):
         raise
 
     # =========================================================
+    # Live Decision Desk
+    # =========================================================
+
+    decision_desk = None
+    try:
+        if AsyncSessionLocal is None:
+            raise RuntimeError("Database session factory is not configured")
+        decision_desk = DecisionDeskService(
+            breeze=breeze_client,
+            index_feed=app.state.index_feed,
+            session_factory=AsyncSessionLocal,
+            broadcast=market_ws_manager.broadcast,
+        )
+        decision_desk.start()
+        app.state.decision_desk = decision_desk
+        logger.info("Live Decision Desk started")
+    except Exception:
+        logger.exception("Failed to start Live Decision Desk")
+
+    # =========================================================
     # Historical Data Sync
     # =========================================================
 
@@ -317,6 +339,18 @@ async def lifespan(app: FastAPI):
                 logger.exception(
                     "Failed to stop live candle engine"
                 )
+
+        # -----------------------------------------------------
+        # Decision Desk
+        # -----------------------------------------------------
+
+        decision_desk = getattr(app.state, "decision_desk", None)
+        if decision_desk is not None:
+            try:
+                await decision_desk.stop()
+                logger.info("Live Decision Desk stopped")
+            except Exception:
+                logger.exception("Failed to stop Live Decision Desk")
 
         # -----------------------------------------------------
         # Breeze WebSocket
@@ -527,3 +561,4 @@ app.include_router(strategy_router, prefix="/api/v1")
 app.include_router(market_ws_router, prefix="/api/v1")
 app.include_router(options_router, prefix="/api/v1")
 app.include_router(backtest_router, prefix="/api/v1")
+app.include_router(live_market_router, prefix="/api/v1")
